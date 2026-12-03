@@ -86,7 +86,9 @@ def build_generative_clients(
     if name == "anthropic":
         if not settings.anthropic_api_key:
             raise LLMError("ANTHROPIC_API_KEY is not set (llm_provider='anthropic')")
-        anthropic_client = build_anthropic_client(settings.anthropic_api_key)
+        anthropic_client = build_anthropic_client(
+            settings.anthropic_api_key, settings.anthropic_workspace_id
+        )
         logger.info(
             "generative provider: anthropic (extraction=%s, synthesis=%s)",
             settings.extraction_model,
@@ -131,7 +133,10 @@ def build_appraisal_client(settings: Settings) -> AppraisalClient:
         model = settings.appraisal_model or settings.synthesis_model
         logger.info("appraisal: anthropic (%s)", model)
         return AnthropicAppraisalClient(
-            build_anthropic_client(settings.anthropic_api_key), model
+            build_anthropic_client(
+                settings.anthropic_api_key, settings.anthropic_workspace_id
+            ),
+            model,
         )
 
     if name == "llamacpp":

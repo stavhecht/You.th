@@ -76,8 +76,8 @@ from app.llm.ollama_client import (
     SYNTHESIS_MAX_TOKENS,
     SYNTHESIS_TEMPERATURE,
     _flat_schema,
-    _validation_feedback,
     repair_instruction,
+    validation_feedback,
 )
 from app.llm.prompts.appraisal import (
     APPRAISAL_SYSTEM_PROMPT,
@@ -249,7 +249,7 @@ class LlamaCppChat:
                 logger.warning(
                     "%s: attempt %d/%d failed contract validation: %s",
                     call, attempt, MAX_ATTEMPTS,
-                    _validation_feedback(exc).replace("\n", "; "),
+                    validation_feedback(exc).replace("\n", "; "),
                 )
                 messages = [
                     *messages[:2],

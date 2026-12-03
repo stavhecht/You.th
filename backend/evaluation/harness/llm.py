@@ -53,7 +53,11 @@ from app.llm.prompts.appraisal import (
     DIRECTION_SYSTEM_PROMPT,
     RELEVANCE_SYSTEM_PROMPT,
 )
-from app.llm.prompts.extraction import EXTRACTION_SYSTEM_PROMPT, safety_note
+from app.llm.prompts.extraction import (
+    EXTRACTION_SYSTEM_PROMPT,
+    missing_terms_note,
+    safety_note,
+)
 from app.llm.prompts.reader_edit import READER_EDIT_SYSTEM_PROMPT
 from app.llm.prompts.synthesis import SYNTHESIS_SYSTEM_PROMPT
 from evaluation.harness.cassette import Cassette, stable_key
@@ -138,7 +142,9 @@ class EvalExtractionClient(_Recorded):
         self._inner = inner
 
     async def extract(self, payload: ExtractionInput) -> LLMResult[ExtractionOutput]:
-        request = {"topic": payload.topic, "blurb": payload.blurb}
+        request: dict[str, Any] = {"topic": payload.topic, "blurb": payload.blurb}
+        if payload.missing_terms:
+            request["missing_terms"] = payload.missing_terms
         started = time.monotonic()
         if self._fault is not None:
             self._recorder.record(
@@ -158,13 +164,21 @@ class EvalExtractionClient(_Recorded):
         # Keyed by the prompt too, like synthesis: without it an extraction-prompt
         # edit replayed the old answers and was never measured (2026-10-23).
         # The safety note joins the key only where it applies, so other questions replay.
-        note = safety_note(payload.topic)
+        # So does the re-ask note (pipeline/question_terms.py), and `missing_terms` stays
+        # out of the dumped payload so a first ask keys exactly as it did before it existed.
+        # Every per-question note must be here: one left out replays the first answer for
+        # the second ask and measures nothing (evaluation/CLAUDE.md, 2026-11-10).
+        notes = [
+            note
+            for note in (safety_note(payload.topic), missing_terms_note(payload.missing_terms))
+            if note
+        ]
         key = stable_key(
             "extract",
             self._model_id,
             EXTRACTION_SYSTEM_PROMPT,
-            payload.model_dump(mode="json"),
-            *((note,) if note else ()),
+            payload.model_dump(mode="json", exclude={"missing_terms"}),
+            *notes,
         )
         hit = self._lookup(key)
         if hit is not None:

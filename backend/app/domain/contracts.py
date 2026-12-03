@@ -131,6 +131,12 @@ class ExtractionInput(BaseModel):
 
     topic: NonEmptyStr = Field(description="Product or trend, e.g. 'ashwagandha for stress'")
     blurb: str | None = Field(default=None, description="Optional marketing copy")
+    missing_terms: list[str] = Field(
+        default_factory=list,
+        description="Parts of the question a first answer dropped; set only on the "
+        "second ask (pipeline/question_terms.py). Not part of the eval recording key "
+        "when empty, so older recordings replay.",
+    )
 
 
 class ExtractionOutput(BaseModel):

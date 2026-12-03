@@ -102,6 +102,15 @@ searches, more off-topic papers. **Trap found on the way: the extraction recordi
 there replays the old answers with 0 misses and the first suite run "showed no change" while measuring nothing. Add any new note to
 the key, with a test that plants a recording under the old key.
 
+**Built 2026-12-03, not yet measured: EXTRACT re-asks once when its answer drops a comparison,
+population or number the question names** (see "An answer that drops part of the question" in
+[app/pipeline/CLAUDE.md](../app/pipeline/CLAUDE.md)). The re-ask note is in the extraction recording
+key (`missing_terms_note`), and a first ask keys exactly as before, so a **cached** wellness_core run
+replays every case whose first answer kept its terms and re-runs live only the ones it changes (at
+most 11 of 50 have a term to drop: wt_001, 002, 004, 021, 035, 048, 055, 068, 069, 075, 090).
+Compare that run's per-case results with the 2026-11-10 report, not just the total: one live sample
+moves ±2 cases by itself.
+
 **Removing "leave it out" from the coverage feedback was tried and reverted (2026-11-06, 4 cases).** No
 verdict improved, and failed checks went 8 → 11. wt_098 fell back to 225 words and three failed checks more
 (its re-prompt cited 3, so the first draft stayed), wt_095 gained a groundedness failure and "What other

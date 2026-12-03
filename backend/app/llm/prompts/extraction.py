@@ -104,10 +104,32 @@ def safety_note(topic: str) -> str | None:
     return SAFETY_NOTE if _SAFETY_QUESTION.search(topic) else None
 
 
+def missing_terms_note(terms: list[str]) -> str | None:
+    """The second-ask instruction when a first answer dropped part of the question.
+
+    Sent only then (``pipeline/steps/extract.py``), so no other question's prompt changes.
+    It names the dropped words rather than restating rule 9 at large: a general
+    "comparison note" on every comparison question was tried and reverted on 2026-11-10
+    (more claims, more searches, more off-topic papers; evaluation/CLAUDE.md).
+    """
+    if not terms:
+        return None
+    quoted = ", ".join(f'"{term}"' for term in terms)
+    return (
+        f"A previous answer to this left out part of the question: {quoted}. That part "
+        "changes the answer, so keep it in the claim it belongs to, worded as the input "
+        "words it: who the question is about, or what it is compared with (\"improves "
+        "VO2max more than high-intensity intervals\", \"improves health in people without "
+        "diabetes\"). Do not add a claim for it on its own, and change nothing else."
+    )
+
+
 def build_extraction_user_prompt(payload: ExtractionInput) -> str:
     """Render the volatile, per-topic half of the extraction prompt."""
     parts = [f"Product or trend: {payload.topic}"]
     if note := safety_note(payload.topic):
+        parts.append(note)
+    if note := missing_terms_note(payload.missing_terms):
         parts.append(note)
     if payload.blurb:
         parts.append(

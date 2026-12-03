@@ -19,11 +19,13 @@ already uses. Bare model names collide across providers and, worse, make a local
 model indistinguishable from a hosted one — which is the difference between free
 and not.
 
-Prices are USD per million tokens, **as_of 2026-10-06** (corrected 2026-11-11:
-Opus 5 and Sonnet 5 had been entered at an older generation's rates, three times
-and one and a half times too high), transcribed from Anthropic's published
-pricing. Cache reads are a tenth of the input rate and five-minute cache writes
-a quarter more, except where a model's own cache-read price is published.
+Prices are USD per million tokens, **checked 2026-12-03** against
+https://platform.claude.com/docs/en/about-claude/pricing (corrected 2026-11-11:
+Opus 5 and Sonnet 5 had been entered at an older generation's rates; corrected
+2026-12-03: Sonnet 5.5's cache read had been entered at 0.1x input, the page
+says 0.05x, $0.10). Five-minute cache writes are 1.25x input; cache reads are
+0.1x input except on Opus 5.5 and Sonnet 5.5 (0.05x). Every row below matches
+that page's table exactly, including the cache columns.
 Nothing verifies them against a real invoice: no
 Anthropic call has been made from this codebase yet (see README, "Verification
 status"). Treat a figure here as a documented assumption, and confirm it against
@@ -104,8 +106,9 @@ PRICES: dict[str, Price] = {
     "anthropic/claude-opus-5": _usd(
         input="5.00", output="25.00", cache_read="0.50", cache_write="6.25"
     ),
+    # Cache hits on Opus 5.5 and Sonnet 5.5 are 0.05x input, not 0.1x.
     "anthropic/claude-sonnet-5-5": _usd(
-        input="2.00", output="10.00", cache_read="0.20", cache_write="2.50"
+        input="2.00", output="10.00", cache_read="0.10", cache_write="2.50"
     ),
     "anthropic/claude-sonnet-5": _usd(
         input="2.00", output="10.00", cache_read="0.20", cache_write="2.50"

@@ -8,10 +8,17 @@ Model choices and constraints, for reviewers unfamiliar with this API surface:
   only supplied handles (invariant #2) and keep its verdict under the evidence
   ceiling (invariant #3), so it gets the stronger model. Both are config, not
   constants — see ``settings.extraction_model`` / ``settings.synthesis_model``.
-* Structured outputs via ``messages.parse(output_format=...)``. The response is
-  constrained to the Pydantic schema and comes back as a validated instance,
-  which eliminates malformed-JSON handling entirely. Supported on every model
-  named below; verify before configuring an older one.
+* Structured outputs via ``output_config.format`` (a JSON schema built by the
+  SDK's ``transform_schema`` from the Pydantic contract). The schema constrains
+  the *shape* only. The contract's own validators (sentence ceilings, the
+  12-word headline, handle formats) are checked here in Python, exactly as on
+  the local providers, with one repair turn when they fail. This file used
+  ``messages.parse()`` until 2026-12-03: that helper validates inside the SDK
+  and raises a bare ``pydantic.ValidationError`` before control returns, so a
+  truncated or refused response, or one breaking a contract validator, escaped
+  as an unrecognised exception with its billed tokens unrecorded and
+  ``_check_truncation`` never reached (found by ``test_anthropic_client.py``,
+  against stubbed responses; no real call has been made).
 * ``temperature`` / ``top_p`` / ``top_k`` are **rejected** on Opus 5 and
   Sonnet 5 — a request carrying them returns a 400. Behaviour is steered by
   prompt only. (Older/smaller models still accept them; this code sends none
@@ -39,8 +46,15 @@ import logging
 from typing import Any
 
 import anthropic
-from anthropic import AsyncAnthropic
-from anthropic.types import TextBlockParam, ThinkingConfigAdaptiveParam
+from anthropic import AsyncAnthropic, transform_schema
+from anthropic.types import (
+    JSONOutputFormatParam,
+    MessageParam,
+    OutputConfigParam,
+    TextBlockParam,
+    ThinkingConfigAdaptiveParam,
+)
+from pydantic import BaseModel, ValidationError
 
 from app.domain.contracts import (
     AppraisalInput,
@@ -57,6 +71,7 @@ from app.domain.contracts import (
     SynthesisOutput,
 )
 from app.llm.base import LLMError, LLMResult, RefusalError, TokenUsage
+from app.llm.ollama_client import repair_instruction, validation_feedback
 from app.llm.prompts.appraisal import (
     APPRAISAL_SYSTEM_PROMPT,
     DIRECTION_SYSTEM_PROMPT,
@@ -124,6 +139,12 @@ ADAPTIVE_THINKING: ThinkingConfigAdaptiveParam = {"type": "adaptive"}
 #: `sources.embedding_model` already uses for vectors.
 PROVIDER = "anthropic"
 
+#: The first answer plus one repair turn when it breaks a contract validator,
+#: as on the local providers. A hosted model breaks them far less often, but
+#: "less often" on a 16K-token synthesis call is still worth one turn rather
+#: than a failed run.
+MAX_ATTEMPTS = 2
+
 
 def qualified(model: str) -> str:
     """Namespace a bare setting value for the price table."""
@@ -131,7 +152,13 @@ def qualified(model: str) -> str:
 
 
 def _usage_from_response(response: Any) -> TokenUsage:
-    """Map the SDK usage object onto our own record."""
+    """Map the SDK usage object onto our own record.
+
+    ``input_tokens`` is the *uncached* remainder only; cache reads and writes
+    are reported beside it, not inside it, so the four columns add without
+    double counting. Thinking is billed as output and arrives in
+    ``output_tokens``.
+    """
     usage = getattr(response, "usage", None)
     if usage is None:
         return TokenUsage()
@@ -147,14 +174,15 @@ def _system_blocks(prompt: str) -> list[TextBlockParam]:
     """The stable system prefix, marked as the cache breakpoint.
 
     **The breakpoint is a no-op below the model's minimum cacheable prefix**
-    (1024 tokens on Sonnet 5 / Opus 4.8, 512 on Opus 5). There are no tools on
-    these calls, so the cacheable prefix is this prompt alone — and the
-    extraction prompt is ~350 tokens, well under. It caches nothing, silently:
-    no error, just ``cache_creation_input_tokens: 0``. Left in place because it
-    costs nothing and starts working if the prompt grows, but do not count the
-    saving on extraction. Synthesis (~1.1K tokens) sits just over the line and
-    should be confirmed against ``usage.cache_read_input_tokens`` on a real
-    call rather than assumed.
+    (1024 tokens on Sonnet 5 / Opus 4.8; 512 on Opus 5, Opus 5.5, Sonnet 5.5
+    and Haiku 5.5; checked against the prompt-caching docs 2026-12-03). There
+    are no tools on these calls, so the cacheable prefix is this prompt alone —
+    and the extraction prompt is ~350 tokens, under every minimum. It caches
+    nothing, silently: no error, just ``cache_creation_input_tokens: 0``. Left
+    in place because it costs nothing and starts working if the prompt grows,
+    but do not count the saving on extraction. Synthesis is well over the line;
+    confirm against ``usage.cache_read_input_tokens`` on a real call rather
+    than assuming.
     """
     return [
         {
@@ -165,31 +193,36 @@ def _system_blocks(prompt: str) -> list[TextBlockParam]:
     ]
 
 
-def _check_truncation(response: Any, call: str, model: str) -> None:
+def _output_config(output_format: type[BaseModel]) -> OutputConfigParam:
+    """The structured-output grammar for one contract."""
+    schema = JSONOutputFormatParam(type="json_schema", schema=transform_schema(output_format))
+    return {"format": schema}
+
+
+def _check_truncation(response: Any, call: str, model: str, usage: TokenUsage) -> None:
     """Raise a diagnosable error when the token budget ran out.
 
     Worth its own branch because the symptom is indistinguishable from a
-    schema failure: a truncated response has no parsed output, so it would
-    otherwise surface as "returned no parsed output" and send you looking at
-    the contract instead of at ``max_tokens``. Thinking and the visible
-    response share one budget, so this is what a thinking-heavy turn on a
-    tight cap looks like.
+    schema failure: a truncated response is cut-off JSON, so it would otherwise
+    surface as a validation error and send you looking at the contract instead
+    of at ``max_tokens``. Thinking and the visible response share one budget,
+    so this is what a thinking-heavy turn on a tight cap looks like. Not
+    retryable: the identical request truncates again.
     """
     if getattr(response, "stop_reason", None) == "max_tokens":
         raise LLMError(
             f"{call}: hit max_tokens before completing the structured response "
             f"— thinking and output share this budget, so raise the cap",
-            usage=_usage_from_response(response),
+            usage=usage,
             model=qualified(model),
         )
 
 
-def _check_refusal(response: Any, call: str, model: str) -> None:
-    """Raise before any attempt to read parsed output.
+def _check_refusal(response: Any, call: str, model: str, usage: TokenUsage) -> None:
+    """Raise before any attempt to read the output.
 
-    On a refusal there is no parsed output to read, so this has to run first —
-    reading ``parsed_output`` on a refused response is an AttributeError that
-    obscures what actually happened.
+    A refusal is an HTTP 200 with ``stop_reason: "refusal"``; whatever text it
+    carries is not the contract, so this has to run before parsing.
     """
     if getattr(response, "stop_reason", None) == "refusal":
         details = getattr(response, "stop_details", None)
@@ -197,9 +230,101 @@ def _check_refusal(response: Any, call: str, model: str) -> None:
         raise RefusalError(
             f"{call}: model declined the request"
             + (f" (category={category})" if category else ""),
-            usage=_usage_from_response(response),
+            usage=usage,
             model=qualified(model),
         )
+
+
+def _response_text(response: Any) -> str:
+    """The visible text of a response; thinking blocks are skipped."""
+    return "".join(
+        getattr(block, "text", "")
+        for block in getattr(response, "content", None) or []
+        if getattr(block, "type", None) == "text"
+    )
+
+
+async def _structured_call[T: BaseModel](
+    client: AsyncAnthropic,
+    *,
+    call: str,
+    model: str,
+    max_tokens: int,
+    system: str,
+    user: str,
+    output_format: type[T],
+) -> LLMResult[T]:
+    """One structured-output request, with a single validation-repair turn.
+
+    The order of checks is the point: refusal, then truncation, then the
+    contract. Usage is accumulated across attempts and attached to every error
+    raised after the first response, because those tokens were billed whether
+    or not anything usable came back.
+
+    Raises:
+        RefusalError: the model declined; retrying identical input won't help.
+        LLMError: transport, rate limit, truncation, or output that still broke
+            the contract after the repair turn.
+    """
+    logger.info(
+        "%s prompt -> %s:\n--- system ---\n%s\n--- user ---\n%s",
+        call, model, system, user,
+    )
+    messages: list[MessageParam] = [{"role": "user", "content": user}]
+    usage = TokenUsage()
+    content = ""
+    last_error: ValidationError | None = None
+
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            response = await client.messages.create(
+                model=model,
+                max_tokens=max_tokens,
+                thinking=ADAPTIVE_THINKING,
+                system=_system_blocks(system),
+                messages=messages,
+                output_config=_output_config(output_format),
+            )
+        except anthropic.APIError as exc:
+            raise LLMError(
+                f"{call} call failed: {exc}",
+                retryable=_transient(exc),
+                usage=usage if usage != TokenUsage() else None,
+                model=qualified(model) if usage != TokenUsage() else "",
+            ) from exc
+
+        usage = usage + _usage_from_response(response)
+        _check_refusal(response, call, model, usage)
+        _check_truncation(response, call, model, usage)
+
+        content = _response_text(response)
+        try:
+            parsed = output_format.model_validate_json(content)
+        except ValidationError as exc:
+            last_error = exc
+            logger.warning(
+                "%s: attempt %d/%d failed contract validation: %s",
+                call, attempt, MAX_ATTEMPTS,
+                validation_feedback(exc).replace("\n", "; "),
+            )
+            # The whole response goes back, thinking blocks included: newer
+            # models check that earlier turns are replayed unedited.
+            messages = [
+                messages[0],
+                {"role": "assistant", "content": response.content},
+                {"role": "user", "content": repair_instruction(exc)},
+            ]
+            continue
+
+        return LLMResult(output=parsed, usage=usage, model=qualified(model))
+
+    raise LLMError(
+        f"{call}: output still failed validation after {MAX_ATTEMPTS} attempts "
+        f"({last_error})",
+        usage=usage,
+        model=qualified(model),
+        content=content,
+    )
 
 
 class AnthropicExtractionClient:
@@ -216,42 +341,20 @@ class AnthropicExtractionClient:
             RefusalError: the model declined; retrying identical input won't help.
             LLMError: transport, rate limit, or schema failure.
         """
-        user_prompt = build_extraction_user_prompt(payload)
+        result = await _structured_call(
+            self._client,
+            call="extraction",
+            model=self._model,
+            max_tokens=EXTRACTION_MAX_TOKENS,
+            system=EXTRACTION_SYSTEM_PROMPT,
+            user=build_extraction_user_prompt(payload),
+            output_format=ExtractionOutput,
+        )
         logger.info(
-            "extraction prompt -> %s:\n--- system ---\n%s\n--- user ---\n%s",
-            self._model, EXTRACTION_SYSTEM_PROMPT, user_prompt,
+            "extracted %d claims for topic=%r",
+            len(result.output.target_claims), payload.topic,
         )
-        try:
-            response = await self._client.messages.parse(
-                model=self._model,
-                max_tokens=EXTRACTION_MAX_TOKENS,
-                thinking=ADAPTIVE_THINKING,
-                system=_system_blocks(EXTRACTION_SYSTEM_PROMPT),
-                messages=[{"role": "user", "content": user_prompt}],
-                output_format=ExtractionOutput,
-            )
-        except anthropic.APIError as exc:
-            raise LLMError(f"extraction call failed: {exc}", retryable=_transient(exc)) from exc
-
-        _check_refusal(response, "extraction", self._model)
-        _check_truncation(response, "extraction", self._model)
-
-        parsed = response.parsed_output
-        if parsed is None:
-            raise LLMError(
-                "extraction returned no parsed output",
-                usage=_usage_from_response(response),
-                model=qualified(self._model),
-            )
-
-        logger.info(
-            "extracted %d claims for topic=%r", len(parsed.target_claims), payload.topic
-        )
-        return LLMResult(
-            output=parsed,
-            usage=_usage_from_response(response),
-            model=qualified(self._model),
-        )
+        return result
 
 
 class AnthropicSynthesisClient:
@@ -266,7 +369,7 @@ class AnthropicSynthesisClient:
     ) -> LLMResult[SynthesisOutput]:
         """Write a grounded article from the retrieved abstracts.
 
-        Returns whatever the model produced: schema-valid, but **unverified**.
+        Returns whatever the model produced: contract-valid, but **unverified**.
         This method deliberately does not check grounding, citation resolution,
         or the verdict cap — that is ``validate_draft()``'s job, and keeping the
         two apart is what stops "the thing that generates" from also being "the
@@ -276,45 +379,22 @@ class AnthropicSynthesisClient:
             RefusalError: the model declined.
             LLMError: transport, rate limit, or schema failure.
         """
-        user_prompt = build_synthesis_user_prompt(payload, feedback=feedback)
-        logger.info(
-            "synthesis prompt -> %s:\n--- system ---\n%s\n--- user ---\n%s",
-            self._model, SYNTHESIS_SYSTEM_PROMPT, user_prompt,
+        result = await _structured_call(
+            self._client,
+            call="synthesis",
+            model=self._model,
+            max_tokens=SYNTHESIS_MAX_TOKENS,
+            system=SYNTHESIS_SYSTEM_PROMPT,
+            user=build_synthesis_user_prompt(payload, feedback=feedback),
+            output_format=SynthesisOutput,
         )
-        try:
-            response = await self._client.messages.parse(
-                model=self._model,
-                max_tokens=SYNTHESIS_MAX_TOKENS,
-                thinking=ADAPTIVE_THINKING,
-                system=_system_blocks(SYNTHESIS_SYSTEM_PROMPT),
-                messages=[{"role": "user", "content": user_prompt}],
-                output_format=SynthesisOutput,
-            )
-        except anthropic.APIError as exc:
-            raise LLMError(f"synthesis call failed: {exc}", retryable=_transient(exc)) from exc
-
-        _check_refusal(response, "synthesis", self._model)
-        _check_truncation(response, "synthesis", self._model)
-
-        parsed = response.parsed_output
-        if parsed is None:
-            raise LLMError(
-                "synthesis returned no parsed output",
-                usage=_usage_from_response(response),
-                model=qualified(self._model),
-            )
-
         logger.info(
             "synthesised article verdict=%s citing %d/%d sources",
-            parsed.verdict,
-            len(parsed.all_cited_handles()),
+            result.output.verdict,
+            len(result.output.all_cited_handles()),
             len(payload.sources),
         )
-        return LLMResult(
-            output=parsed,
-            usage=_usage_from_response(response),
-            model=qualified(self._model),
-        )
+        return result
 
     async def edit_for_readers(self, payload: ReaderEditInput) -> LLMResult[ReaderEditOutput]:
         """Reword one paragraph for everyday readers; see ``prompts/reader_edit.py``.
@@ -323,35 +403,14 @@ class AnthropicSynthesisClient:
             RefusalError: the model declined.
             LLMError: transport, rate limit, or schema failure.
         """
-        try:
-            response = await self._client.messages.parse(
-                model=self._model,
-                max_tokens=READER_EDIT_MAX_TOKENS,
-                thinking=ADAPTIVE_THINKING,
-                system=_system_blocks(READER_EDIT_SYSTEM_PROMPT),
-                messages=[
-                    {"role": "user", "content": build_reader_edit_user_prompt(payload)}
-                ],
-                output_format=ReaderEditOutput,
-            )
-        except anthropic.APIError as exc:
-            raise LLMError(
-                f"reader_edit call failed: {exc}", retryable=_transient(exc)
-            ) from exc
-
-        _check_refusal(response, "reader_edit", self._model)
-        _check_truncation(response, "reader_edit", self._model)
-        parsed = response.parsed_output
-        if parsed is None:
-            raise LLMError(
-                "reader_edit returned no parsed output",
-                usage=_usage_from_response(response),
-                model=qualified(self._model),
-            )
-        return LLMResult(
-            output=parsed,
-            usage=_usage_from_response(response),
-            model=qualified(self._model),
+        return await _structured_call(
+            self._client,
+            call="reader_edit",
+            model=self._model,
+            max_tokens=READER_EDIT_MAX_TOKENS,
+            system=READER_EDIT_SYSTEM_PROMPT,
+            user=build_reader_edit_user_prompt(payload),
+            output_format=ReaderEditOutput,
         )
 
 
@@ -403,50 +462,38 @@ class AnthropicAppraisalClient:
             SupportOutput,
         )
 
-    async def _call(
-        self, call: str, system: str, user: str, output_format: type[Any]
-    ) -> LLMResult[Any]:
-        logger.info(
-            "%s prompt -> %s:\n--- system ---\n%s\n--- user ---\n%s",
-            call, self._model, system, user,
-        )
-        try:
-            response = await self._client.messages.parse(
-                model=self._model,
-                max_tokens=APPRAISAL_MAX_TOKENS,
-                thinking=ADAPTIVE_THINKING,
-                system=_system_blocks(system),
-                messages=[{"role": "user", "content": user}],
-                output_format=output_format,
-            )
-        except anthropic.APIError as exc:
-            raise LLMError(f"{call} call failed: {exc}", retryable=_transient(exc)) from exc
-
-        _check_refusal(response, call, self._model)
-        _check_truncation(response, call, self._model)
-
-        parsed = response.parsed_output
-        if parsed is None:
-            raise LLMError(
-                f"{call} returned no parsed output",
-                usage=_usage_from_response(response),
-                model=qualified(self._model),
-            )
-        return LLMResult(
-            output=parsed,
-            usage=_usage_from_response(response),
-            model=qualified(self._model),
+    async def _call[T: BaseModel](
+        self, call: str, system: str, user: str, output_format: type[T]
+    ) -> LLMResult[T]:
+        return await _structured_call(
+            self._client,
+            call=call,
+            model=self._model,
+            max_tokens=APPRAISAL_MAX_TOKENS,
+            system=system,
+            user=user,
+            output_format=output_format,
         )
 
 
-def build_anthropic_client(api_key: str) -> AsyncAnthropic:
+#: Sent as ``anthropic-workspace-id``. The API requires it for a Developer API
+#: key scoped to the organization (an "identity-linked" key) and rejects every
+#: call without it; the SDK does not send it on its own.
+WORKSPACE_HEADER = "anthropic-workspace-id"
+
+
+def build_anthropic_client(api_key: str, workspace_id: str = "") -> AsyncAnthropic:
     """Shared transport for both call sites.
 
     ``max_retries`` covers 429s and 5xx with backoff. The timeout is generous
     because synthesis runs with thinking on, and a thinking-heavy turn on a
-    long source block is genuinely slow.
+    long source block is genuinely slow. ``workspace_id`` is passed as the
+    workspace header when set; see ``WORKSPACE_HEADER``.
     """
-    return AsyncAnthropic(api_key=api_key, max_retries=3, timeout=180.0)
+    headers = {WORKSPACE_HEADER: workspace_id} if workspace_id else None
+    return AsyncAnthropic(
+        api_key=api_key, max_retries=3, timeout=180.0, default_headers=headers
+    )
 
 
 def _transient(exc: anthropic.APIError) -> bool:

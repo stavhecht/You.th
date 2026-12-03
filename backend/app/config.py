@@ -121,6 +121,10 @@ class Settings(BaseSettings):
 
     # --- Claude (hosted; used when llm_provider='anthropic') ---
     anthropic_api_key: str = ""
+    #: Sent as the ``anthropic-workspace-id`` header when set. Required by the
+    #: API for a Developer API key scoped to the organization ("identity-linked"):
+    #: without it every call answers 400. Find it in the Console (wrkspc_...).
+    anthropic_workspace_id: str = ""
     #: Split by job, not by tier-for-its-own-sake. Extraction is a short,
     #: mechanical structured response. Synthesis is where invariants #2 and #3
     #: are produced, so it keeps the stronger model — raise it back to

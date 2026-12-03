@@ -145,6 +145,25 @@ rule because nothing in code tells a duplicate from a neighbour: mxbai scores di
 stools 0.79 and kidney/liver injury 0.79 too, and papers reporting adverse events share most of
 their sources across symptoms (nausea/dizziness 0.60).
 
+**An answer that drops part of the question is asked again, once** (`pipeline/question_terms.py`,
+`extraction.py::missing_terms_note`, 2026-12-03). Rule 9 asks extraction to keep who a question is
+about and what it compares with, and the model mostly does; the eval traced the misses to the
+neighbouring-question failures (wt_068 put "high-intensity intervals" in `product` and wrote the one
+claim "improves VO2max"; wt_035, wt_002 "without diabetes", wt_021 "women", wt_055 "528 Hz", wt_090
+"as retinol"). Code reads the first answer for three narrow things: the other side of a comparison
+("better than / as effective as / compared with / versus" X, minus words the question named before
+it), a population (`POPULATION_HINTS`, matched by the words papers use, and "people with(out) X"),
+and a number with a unit or separator ("528 Hz", "16:8", "4-7-8"; never a bare year or "type 2").
+A comparison or population must be in a claim; a number may be in the product. If any is missing,
+EXTRACT asks again with a note naming them, keeps whichever answer leaves fewer missing, and keeps
+the first if the re-ask fails. `metrics.extract.question_terms_dropped` / `_missing` record both.
+Over the 225 distinct eval questions, 26 have a required term at all (11 in wellness_core), so every
+other question's request is byte-identical and its recordings replay. Not the reverted "comparison
+note" of 2026-11-10: that went to every comparison question up front and asked for a claim per side.
+"as well as" is left out on purpose (it usually means "and"), so wt_015 is not covered, nor
+"rosemary oil or rosemary water" (wt_098). **Unmeasured when written**: the cloud session that built
+it could reach neither Ollama nor PubMed.
+
 ## APPRAISE
 
 **APPRAISE records which way each source points; it changes no verdict yet.** The verdict scale

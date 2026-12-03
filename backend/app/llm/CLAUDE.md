@@ -24,16 +24,29 @@ partially in system RAM, and the run does not fail in a way that names the cause
 and `ollama_client` reports it as "is `ollama serve` running?", which is the one thing that was
 never wrong. `llama3.3:70b` (~40 GB) is not reachable here at all. If a bigger model is wanted,
 drop `retrieval_top_k` to 10 and `SYNTHESIS_NUM_CTX` to 24_576 **together** — never one alone —
-or move to the hosted path, which needs the workspace header fix in the provider traps below.
+or move to the hosted path, which needs `ANTHROPIC_WORKSPACE_ID` (provider traps below).
 
 ## Provider and model traps
 
 - **The Anthropic key is identity-linked and needs a workspace id.** Auth itself succeeds
   (a `count_tokens` probe returns 400, not 401), but the API answers
   `anthropic-workspace-id is required when authenticating with an identity-linked API key`.
-  `anthropic_client.py:294` constructs `AsyncAnthropic(api_key=…)` with no workspace header,
-  so **`LLM_PROVIDER=anthropic` will fail on the first call** until that is passed. Invisible
-  today only because the provider defaults to `ollama`.
+  **Fixed 2026-12-03:** set `ANTHROPIC_WORKSPACE_ID` (`wrkspc_…`, from the Console) and
+  `build_anthropic_client` sends it as the `anthropic-workspace-id` header, the name the API
+  overview documents; the SDK does not send it on its own. Unset, nothing is sent, and the
+  400 surfaces as a permanent `LLMError` naming the header.
+- **The hosted path is tested against stubbed HTTP, never a real call**
+  (`tests/unit/test_anthropic_client.py`, 2026-12-03): the real `AsyncAnthropic` over an
+  `httpx.MockTransport`, so request building and headers are the SDK's own. That suite found
+  that **`messages.parse()` cannot be used here**: it validates inside the SDK and raises a
+  bare `pydantic.ValidationError` for a truncated, refused or contract-breaking response,
+  before `_check_truncation` runs and with the billed tokens lost. The client now calls
+  `messages.create(output_config={"format": …})` with the schema from `transform_schema`, checks
+  refusal, then truncation, then the contract, and gets **one repair turn** like the local
+  providers (the whole first response, thinking blocks included, is replayed). The schema
+  constrains shape only: `transform_schema` moves bounds such as `max_length=6` into the
+  description, so the API does not enforce them. The suite also pins every `anthropic/` price
+  to the published table, so a new row fails until it is checked against the page.
 - **Model calls run locally by default.** `LLM_PROVIDER=ollama` and
   `EMBEDDING_PROVIDER=ollama` (see [.env.example](../../.env.example)) — free, no key,
   needs `ollama serve` plus `ollama pull llama3.1:8b mxbai-embed-large`. The hosted clients
@@ -121,7 +134,8 @@ or move to the hosted path, which needs the workspace header fix in the provider
   default to `claude-sonnet-5` — the other reason being that Haiku left `ingredients` empty in 9
   of 10 samples, which silently unanchors the PubMed query.
 - **The `cache_control` breakpoint is a no-op on extraction.** The minimum cacheable prefix is
-  per-model and not monotonic (512 on Opus 5, 1024 on Sonnet 5, 4096 on Haiku 4.5), and a prompt
+  per-model and not monotonic (512 on Opus 5 / 5.5, Sonnet 5.5 and Haiku 5.5, 1024 on Sonnet 5,
+  4096 on Haiku 4.5; prompt-caching docs, 2026-12-03), and a prompt
   under it fails to cache silently — `cache_creation_input_tokens: 0`, no error. Measured with
   `messages.count_tokens`: extraction is **306 tokens** and caches on nothing; synthesis was
   **1285**, caching on Sonnet 5 with only ~260 tokens of headroom. The section and specificity

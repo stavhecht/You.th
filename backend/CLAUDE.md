@@ -197,7 +197,9 @@ tells you which code to trust):
   it took 198 s and 18.4 GB of peak GPU memory for one 1216×832 image, with swap growing from
   6.2 to 16.8 GB. Hosted FLUX with crop mode (one render per article) was chosen instead.
 - **Not exercised.** Anthropic: the client and its token accounting are written against
-  documented response shapes only. Semantic Scholar is wired as a retrieval provider but has
+  documented response shapes only. Since 2026-12-03 they are tested against stubbed HTTP
+  responses through the real SDK (`tests/unit/test_anthropic_client.py`), which found and fixed
+  two bugs that would have failed the first real run; a real call is still the next step. Semantic Scholar is wired as a retrieval provider but has
   not been enabled in a run.
 - **Exercised 2026-10-01: Europe PMC as a search provider** (`ENABLED_PROVIDERS` is
   `pubmed, openalex, europe_pmc` in the root `.env`). On "Ashwagandha for stress" it returned

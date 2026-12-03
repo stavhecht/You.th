@@ -192,7 +192,7 @@ def _usage_from_response(response: Any) -> TokenUsage:
     )
 
 
-def _validation_feedback(exc: ValidationError) -> str:
+def validation_feedback(exc: ValidationError) -> str:
     """The failed constraints, phrased for the model rather than for a log."""
     lines = [
         f"- {'.'.join(str(part) for part in err['loc']) or 'response'}: {err['msg']}"
@@ -209,7 +209,7 @@ def repair_instruction(exc: ValidationError) -> str:
     """
     return (
         "That response broke these constraints:\n"
-        f"{_validation_feedback(exc)}\n\n"
+        f"{validation_feedback(exc)}\n\n"
         "Return the same content corrected to satisfy every one "
         "of them. Change only the fields named above and leave "
         "every other field exactly as it was. Where a field is "
@@ -303,7 +303,7 @@ async def _chat(
                 call,
                 attempt,
                 MAX_ATTEMPTS,
-                _validation_feedback(exc).replace("\n", "; "),
+                validation_feedback(exc).replace("\n", "; "),
             )
             # Scoped to the named fields since 2026-09-29; it said only "Shorten
             # rather than rewrite". When the failure is one section over its

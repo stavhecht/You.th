@@ -91,6 +91,21 @@ the text only, at 90% opacity: 3.8:1 over the brightest frame, where it was 2.6:
 refuses a blank name or one containing `@`. It replaced "Written by You.th Medical Team", which
 claimed medical authorship nobody had.
 
+**Quality gates** (2026-12-06, `e2e/quality.spec.ts`, runs with `npm run test:e2e`). Three
+measured promises about the public pages. *Tap targets*: every control is at least 24×24 px
+on the phone project (WCAG 2.2 AA 2.5.8; links in running text exempt); the report lists
+what is under 44 px as an annotation, not a failure — the pills are 36–40 px by design. The
+tap area counts an absolutely placed `::after` (how the header's menu, avatar and theme
+icons, the hero's pause button and the password eye reach ~44 px without looking bigger)
+and a checkbox is measured by its `<label>`. The footer links were 18 px tall; they are 44 px
+rows now. *axe*: no WCAG AA violation on eight public pages in **both themes** — the
+`/accessibility` statement promises AA contrast in light and dark, and axe found the dark
+`--ew-ink-3` at 4.44:1 on a feed tile (now `#9c958e`, 4.7:1). Retuning `youth.css` is what
+this catches. *Script weight*: `/` loads under 650 KB of JavaScript (measured 436,563 bytes;
+about 1.5×), so a public import that drags in the editor fails here. Tried and dropped the
+same day: a `manualChunks` split of TipTap/ProseMirror — Rollup moved React into that chunk
+(`@tiptap/react` imports it) and the public `index.html` began modulepreloading the editor.
+
 ## Navigation
 
 **The browse drawer offers subject only.** It listed the four verdicts for a while and they

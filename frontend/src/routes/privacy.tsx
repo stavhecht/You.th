@@ -228,6 +228,14 @@ export function PrivacyRoute() {
           applies.
         </li>
         <li>
+          <strong>Google sign-in.</strong> If you choose &ldquo;Sign in with
+          Google&rdquo;, Google tells us your email address and name, and that it has
+          confirmed the address; we keep those as your account details and nothing
+          else from your Google account. Google&rsquo;s sign-in button loads from{" "}
+          <code>accounts.google.com</code> only while the sign-in window is open, and
+          Google&rsquo;s privacy policy applies to it.
+        </li>
+        <li>
           Authorities, if the law requires us to disclose information, and only what
           it requires.
         </li>

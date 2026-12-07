@@ -191,6 +191,11 @@ class ResetPasswordRequest(CamelModel):
         return _check_password_policy(value)
 
 
+class GoogleSignInRequest(CamelModel):
+    #: The ID token from Google Identity Services. Real ones are ~1-1.5 KB.
+    credential: str = Field(min_length=1, max_length=4096)
+
+
 class ReaderLoginRequest(CamelModel):
     email: EmailAddress
     password: str = Field(min_length=1, max_length=200)

@@ -39,6 +39,7 @@ from app.api.public.schemas import (
     DeleteAccountRequest,
     FolderOut,
     ForgotPasswordRequest,
+    GoogleSignInRequest,
     ReaderLoginRequest,
     ReaderOut,
     ReaderTokenResponse,
@@ -63,6 +64,7 @@ from app.security.auth import (
     reset_token_subject,
     verify_token_subject,
 )
+from app.security.google import GoogleUnavailable, verify_google_token
 from app.services.notify import password_reset_email, send_email, verification_email
 from app.services.reader import (
     EmailAlreadyRegistered,
@@ -214,6 +216,64 @@ async def login(
         raise _INVALID_CREDENTIALS
 
     throttle.record_success(ip=ip, email=email)
+    token, expires_in = create_reader_token(
+        reader.id, settings.jwt_secret, reader.password_hash
+    )
+    return ReaderTokenResponse(access_token=token, expires_in=expires_in)
+
+
+# --- sign in with Google -----------------------------------------------------
+
+
+@router.get("/google")
+async def google_config(settings: SettingsDep) -> dict[str, str | None]:
+    """The Client ID the browser needs for the Google button; null when switched off."""
+    return {"clientId": settings.google_client_id or None}
+
+
+@router.post("/google", response_model=ReaderTokenResponse)
+async def google_sign_in(
+    payload: GoogleSignInRequest,
+    session: SessionDep,
+    settings: SettingsDep,
+    throttle: ReaderLoginThrottleDep,
+    ip: ClientIpDep,
+) -> ReaderTokenResponse:
+    """Sign in, or sign up, with a Google ID token. See `security/google.py`.
+
+    Throttled per IP only (`email=ip` keeps the account key per caller too):
+    the address is unknown until the token checks out, and a shared key such
+    as "" would let anyone's bad tokens lock out everyone's Google sign-in. A
+    valid token cannot be guessed, so only failures are counted, like /login.
+    """
+    if not settings.google_client_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Google sign-in is not set up")
+    retry_after = throttle.retry_after(ip=ip, email=ip)
+    if retry_after is not None:
+        raise too_many_attempts(retry_after, "Too many attempts. Try again later.")
+
+    try:
+        identity = await verify_google_token(payload.credential, settings.google_client_id)
+    except GoogleUnavailable as exc:
+        # Loud: this is our outage, and a 401 would tell the reader their
+        # Google account is the problem.
+        logger.error("Google sign-in unavailable, keys not fetched: %s", exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Google sign-in is unavailable right now. Try again, or use your password.",
+        ) from None
+    except AuthError:
+        throttle.record_failure(ip=ip, email=ip)
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Google sign-in did not work. Try again."
+        ) from None
+
+    try:
+        reader = await ReaderService(session).from_google(identity)
+    except EmailAlreadyRegistered as exc:
+        raise _conflict(exc) from None
+
+    throttle.record_success(ip=ip, email=ip)
     token, expires_in = create_reader_token(
         reader.id, settings.jwt_secret, reader.password_hash
     )

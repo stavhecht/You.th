@@ -1,13 +1,13 @@
 /**
- * "Forgot your password?" - both halves, on one route.
+ * Choose a new password: where the reset email's `?token=` link lands. The
+ * backend builds that link (`api/public/readers.py`), so this path must stay.
  *
- * Without `?token=` it asks for the email address and says the same thing
- * whether or not an account exists: the server answers the same way on purpose,
- * so this page cannot become a way to test which addresses are registered.
+ * Asking for the link is the sign-in popup's "Forgot your password?" view, not
+ * this page. Without a token there is nothing to do here but offer that.
  *
- * With `?token=` (the link in the email) it asks for a new password. The link
- * lasts 30 minutes and stops working once used, because it is tied to the
- * password it replaces. On success the reader signs in with the new password.
+ * The link lasts 30 minutes and stops working once used, because it is tied to
+ * the password it replaces. On success the reader signs in with the new
+ * password, in the popup.
  */
 
 import { usePageMeta } from "@/lib/usePageMeta";
@@ -15,6 +15,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { PasswordChecklist, RevealToggle } from "@/features/reader/PasswordParts";
+import { useLoginPopup } from "@/features/shell/LoginPopup";
 import { useToast } from "@/features/shell/toast";
 import {
   FIELD,
@@ -28,7 +29,7 @@ import {
   WIDE_PAGE,
 } from "@/features/shell/pageStyles";
 import { ApiError } from "@/lib/api/client";
-import { forgotPassword, resetPassword } from "@/lib/api/reader";
+import { resetPassword } from "@/lib/api/reader";
 import { passwordProblem } from "@/lib/password";
 
 const LABEL = `${FIELD_LABEL} pl-2`;
@@ -40,83 +41,29 @@ export function ForgotPasswordRoute() {
 
   return (
     <main className={WIDE_PAGE}>
-      <Link to="/signin" className={PAGE_BACK_LINK}>
-        ← Sign in
+      <Link to="/" className={PAGE_BACK_LINK}>
+        ← Feed
       </Link>
-      <div className="max-w-[440px]">{token ? <NewPassword token={token} /> : <AskForLink />}</div>
+      <div className="max-w-[440px]">{token ? <NewPassword token={token} /> : <LinkProblem />}</div>
     </main>
   );
 }
 
-function AskForLink() {
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    const email = String(new FormData(event.currentTarget).get("email") ?? "").trim();
-    setBusy(true);
-    try {
-      await forgotPassword(email);
-      setSentTo(email);
-    } catch (caught) {
-      setError(
-        caught instanceof ApiError && caught.status === 429
-          ? "Too many attempts from here. Try again in a few minutes."
-          : caught instanceof ApiError && caught.status === 422
-            ? "Check the email address."
-            : "Something went wrong. Try again.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (sentTo) {
-    return (
-      <>
-        <div className={PAGE_KICKER}>Check your email</div>
-        <h1 className={PAGE_TITLE}>We sent you a link.</h1>
-        <p className={PAGE_STANDFIRST}>
-          If {sentTo} has an account, an email with a link to choose a new password is on
-          its way. The link works for 30 minutes. Nothing there? Check your spam folder, or
-          try again.
-        </p>
-      </>
-    );
-  }
-
+/** An expired link, or this page opened without one: send a new link from the popup. */
+function LinkProblem({ expired = false }: { expired?: boolean }) {
+  const openLogin = useLoginPopup();
   return (
     <>
-      <div className={PAGE_KICKER}>Forgot your password?</div>
-      <h1 className={PAGE_TITLE}>We will email you a link.</h1>
+      <h1 className={PAGE_TITLE}>
+        {expired ? "This link has expired." : "This page needs the link from your email."}
+      </h1>
       <p className={PAGE_STANDFIRST}>
-        Enter the address you signed up with, and we will send a link to choose a new
-        password.
-      </p>
-      <form onSubmit={onSubmit} className="mt-7">
-        <label className="mb-5 block">
-          <span className={LABEL}>Email</span>
-          <input
-            name="email"
-            type="email"
-            required
-            autoComplete="email"
-            placeholder="your@email.com"
-            className={FIELD}
-          />
-        </label>
-        <button type="submit" disabled={busy} className={SUBMIT_BUTTON}>
-          {busy ? "One moment…" : "Send me a link →"}
+        Reset links work for 30 minutes and only once.{" "}
+        <button type="button" onClick={() => openLogin("forgot")} className="underline">
+          Send a new one
         </button>
-        {error ? (
-          <p role="alert" className={FORM_ERROR}>
-            {error}
-          </p>
-        ) : null}
-      </form>
+        .
+      </p>
     </>
   );
 }
@@ -124,6 +71,7 @@ function AskForLink() {
 function NewPassword({ token }: { token: string }) {
   const navigate = useNavigate();
   const flash = useToast();
+  const openLogin = useLoginPopup();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -143,7 +91,8 @@ function NewPassword({ token }: { token: string }) {
     try {
       await resetPassword(token, password);
       flash("Password changed. Sign in with the new one");
-      navigate("/signin");
+      navigate("/");
+      openLogin();
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 400) setExpired(true);
       else
@@ -157,20 +106,7 @@ function NewPassword({ token }: { token: string }) {
     }
   }
 
-  if (expired) {
-    return (
-      <>
-        <h1 className={PAGE_TITLE}>This link has expired.</h1>
-        <p className={PAGE_STANDFIRST}>
-          Reset links work for 30 minutes and only once.{" "}
-          <Link to="/forgot-password" className="underline">
-            Send a new one
-          </Link>
-          .
-        </p>
-      </>
-    );
-  }
+  if (expired) return <LinkProblem expired />;
 
   return (
     <>

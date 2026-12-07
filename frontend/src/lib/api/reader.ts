@@ -68,6 +68,24 @@ export async function login(
   return { token: response.access_token, reader: await fetchMe() };
 }
 
+/** The Client ID for the Google button; null when Google sign-in is switched off. */
+export async function googleClientId(): Promise<string | null> {
+  return (await apiFetch<{ clientId: string | null }>("/readers/google")).clientId;
+}
+
+/**
+ * Sign in, or sign up, with the ID token Google Identity Services handed the page.
+ * 409 when the address has a password account Google cannot vouch for.
+ */
+export async function googleSignIn(credential: string): Promise<{ token: string; reader: Reader }> {
+  const response = await apiFetch<TokenResponse>("/readers/google", {
+    method: "POST",
+    body: JSON.stringify({ credential }),
+  });
+  setReaderToken(response.access_token);
+  return { token: response.access_token, reader: await fetchMe() };
+}
+
 /** Always 202, account or not: the answer must not say which addresses exist. */
 export async function forgotPassword(email: string): Promise<void> {
   await apiFetch<unknown>("/readers/password/forgot", {

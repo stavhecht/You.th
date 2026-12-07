@@ -10,10 +10,12 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		# No inline scripts and no third-party scripts at all. Inline *styles*
-		# stay allowed: the article renderer sets media widths as style
-		# attributes. The two YouTube hosts are the click-to-load video block.
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# No inline scripts, and no third-party script but Google's sign-in
+		# button (accounts.google.com/gsi/, the four sources Google documents for
+		# it; it loads only when GOOGLE_CLIENT_ID is set and the popup opens).
+		# Inline *styles* stay allowed: the article renderer sets media widths as
+		# style attributes. The two YouTube hosts are the click-to-load video block.
+		Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src 'self' https://accounts.google.com/gsi/; img-src 'self' data: https://i.ytimg.com; frame-src https://www.youtube-nocookie.com https://accounts.google.com/gsi/; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 	}
 
 	# Crawlers ask for these at the root; the API writes them.

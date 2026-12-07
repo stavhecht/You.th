@@ -1,9 +1,6 @@
 /**
- * "Choose your feed" - sign up, or sign in.
- *
- * One screen for both, because the second one is a link away and a separate
- * `/login` route would be a page whose only content is two fields. The
- * interests are picked *before* the account exists and posted with it, so the
+ * "Choose your feed" - sign up. Signing in is the popup (`LoginPopup`), not a
+ * page. The interests are picked *before* the account exists and posted with it, so the
  * first feed a new reader sees is already ordered around what they asked for,
  * which is the only thing that makes picking them feel like it did anything.
  *
@@ -21,6 +18,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { SUBJECTS, SUBJECT_LABELS } from "@/features/evidence/subject";
 import { useReader } from "@/features/reader/auth";
 import { PasswordChecklist, RevealToggle } from "@/features/reader/PasswordParts";
+import { useLoginPopup } from "@/features/shell/LoginPopup";
 import { useToast } from "@/features/shell/toast";
 import {
   CHECKBOX,
@@ -49,6 +47,7 @@ import {
   chip,
 } from "@/features/shell/pageStyles";
 import { ApiError } from "@/lib/api/client";
+import { EMAIL_HINT, isEmail } from "@/lib/email";
 import { passwordProblem } from "@/lib/password";
 import type { Subject } from "@/types/api";
 
@@ -71,9 +70,10 @@ const WHAT_IT_DOES = [
 ];
 
 
-export function JoinRoute({ mode }: { mode: "signup" | "login" }) {
-  usePageMeta(mode === "signup" ? "Create an account" : "Sign in");
-  const { signup, login, signedIn } = useReader();
+export function JoinRoute() {
+  usePageMeta("Create an account");
+  const { signup, signedIn } = useReader();
+  const openLogin = useLoginPopup();
   const navigate = useNavigate();
   const flash = useToast();
 
@@ -90,7 +90,6 @@ export function JoinRoute({ mode }: { mode: "signup" | "login" }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
-  const signingUp = mode === "signup";
   const mismatch = confirm !== "" && confirm !== password;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -101,36 +100,33 @@ export function JoinRoute({ mode }: { mode: "signup" | "login" }) {
     const email = String(form.get("email") ?? "").trim();
     const displayName = String(form.get("displayName") ?? "").trim();
 
-    if (signingUp) {
-      const problem = passwordProblem(password);
-      if (problem) {
-        setError(problem);
-        return;
-      }
-      if (password !== confirm) {
-        setError("The two passwords do not match.");
-        return;
-      }
+    if (!isEmail(email)) {
+      setError(EMAIL_HINT);
+      return;
+    }
+    const problem = passwordProblem(password);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (password !== confirm) {
+      setError("The two passwords do not match.");
+      return;
     }
 
     setBusy(true);
     try {
-      if (signingUp) {
-        await signup({ email, password, displayName, interests, newsletter });
-        flash(
-          interests.length
-            ? `Your feed is ordered around ${interests.length} ${
-                interests.length === 1 ? "subject" : "subjects"
-              }`
-            : "Welcome, your feed is everything, newest first",
-        );
-      } else {
-        await login(email, password);
-        flash("Signed in");
-      }
+      await signup({ email, password, displayName, interests, newsletter });
+      flash(
+        interests.length
+          ? `Your feed is ordered around ${interests.length} ${
+              interests.length === 1 ? "subject" : "subjects"
+            }`
+          : "Welcome, your feed is everything, newest first",
+      );
       navigate("/");
     } catch (caught) {
-      setError(readable(caught, signingUp));
+      setError(readable(caught));
     } finally {
       setBusy(false);
     }
@@ -162,62 +158,49 @@ export function JoinRoute({ mode }: { mode: "signup" | "login" }) {
             ← Feed
           </Link>
 
-          <div className={PAGE_KICKER}>
-            {signingUp ? "Choose your feed" : "Welcome back"}
-          </div>
-          <h1 className={PAGE_TITLE}>
-            {signingUp
-              ? "Tell us what you want to be exposed to."
-              : "Sign in to your feed."}
-          </h1>
+          <div className={PAGE_KICKER}>Choose your feed</div>
+          <h1 className={PAGE_TITLE}>Tell us what you want to be exposed to.</h1>
           <p className={PAGE_STANDFIRST}>
-            {signingUp
-              ? "Pick the subjects you actually care about. Your answers order your feed, and your account keeps what you save."
-              : "Your interests, folders and saved articles are waiting where you left them."}
+            Pick the subjects you actually care about. Your answers order your feed, and your
+            account keeps what you save.
           </p>
 
           <form onSubmit={onSubmit} className="mt-7">
-            {signingUp ? (
-              <>
-                <div className={FIELD_LABEL}>Interests</div>
-                <div className={`${CHIP_ROW} mb-7`}>
-                  {SUBJECTS.map((subject) => {
-                    const on = interests.includes(subject);
-                    return (
-                      <button
-                        key={subject}
-                        type="button"
-                        onClick={() =>
-                          setInterests((current) =>
-                            on
-                              ? current.filter((value) => value !== subject)
-                              : [...current, subject],
-                          )
-                        }
-                        aria-pressed={on}
-                        className={chip(on)}
-                      >
-                        {SUBJECT_LABELS[subject]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            ) : null}
+            <div className={FIELD_LABEL}>Interests</div>
+            <div className={`${CHIP_ROW} mb-7`}>
+              {SUBJECTS.map((subject) => {
+                const on = interests.includes(subject);
+                return (
+                  <button
+                    key={subject}
+                    type="button"
+                    onClick={() =>
+                      setInterests((current) =>
+                        on
+                          ? current.filter((value) => value !== subject)
+                          : [...current, subject],
+                      )
+                    }
+                    aria-pressed={on}
+                    className={chip(on)}
+                  >
+                    {SUBJECT_LABELS[subject]}
+                  </button>
+                );
+              })}
+            </div>
 
             <div className={`${FORM_GRID} mb-4`}>
-              {signingUp ? (
-                <label>
-                  <span className={INPUT_LABEL}>Full name</span>
-                  <input
-                    name="displayName"
-                    required
-                    autoComplete="given-name"
-                    placeholder="Your name"
-                    className={FIELD}
-                  />
-                </label>
-              ) : null}
+              <label>
+                <span className={INPUT_LABEL}>Full name</span>
+                <input
+                  name="displayName"
+                  required
+                  autoComplete="given-name"
+                  placeholder="Your name"
+                  className={FIELD}
+                />
+              </label>
 
               <label>
                 <span className={INPUT_LABEL}>Email</span>
@@ -240,8 +223,8 @@ export function JoinRoute({ mode }: { mode: "signup" | "login" }) {
                     required
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    autoComplete={signingUp ? "new-password" : "current-password"}
-                    aria-describedby={signingUp ? "password-rules" : undefined}
+                    autoComplete="new-password"
+                    aria-describedby="password-rules"
                     className={`${FIELD} pr-12`}
                   />
                   <RevealToggle
@@ -251,53 +234,45 @@ export function JoinRoute({ mode }: { mode: "signup" | "login" }) {
                 </div>
               </label>
 
-              {signingUp ? (
-                <label>
-                  <span className={INPUT_LABEL}>Confirm password</span>
-                  <div className="relative">
-                    <input
-                      name="confirmPassword"
-                      type={showConfirm ? "text" : "password"}
-                      required
-                      value={confirm}
-                      onChange={(event) => setConfirm(event.target.value)}
-                      autoComplete="new-password"
-                      aria-invalid={mismatch}
-                      aria-describedby="password-match"
-                      className={`${FIELD} pr-12`}
-                    />
-                    <RevealToggle
-                      shown={showConfirm}
-                      onToggle={() => setShowConfirm((on) => !on)}
-                    />
-                  </div>
-                </label>
-              ) : null}
+              <label>
+                <span className={INPUT_LABEL}>Confirm password</span>
+                <div className="relative">
+                  <input
+                    name="confirmPassword"
+                    type={showConfirm ? "text" : "password"}
+                    required
+                    value={confirm}
+                    onChange={(event) => setConfirm(event.target.value)}
+                    autoComplete="new-password"
+                    aria-invalid={mismatch}
+                    aria-describedby="password-match"
+                    className={`${FIELD} pr-12`}
+                  />
+                  <RevealToggle
+                    shown={showConfirm}
+                    onToggle={() => setShowConfirm((on) => !on)}
+                  />
+                </div>
+              </label>
             </div>
 
-            {signingUp ? <PasswordChecklist password={password} confirm={confirm} /> : null}
+            <PasswordChecklist password={password} confirm={confirm} />
 
-            {signingUp ? (
-              <label className={`${CHECKBOX_ROW} mb-6`}>
-                <input
-                  type="checkbox"
-                  checked={newsletter}
-                  onChange={(event) => setNewsletter(event.target.checked)}
-                  className={CHECKBOX}
-                />
-                <span className={CHECKBOX_LABEL}>
-                  Put me on the weekly newsletter: one email, the studies that
-                  landed that week.
-                </span>
-              </label>
-            ) : null}
+            <label className={`${CHECKBOX_ROW} mb-6`}>
+              <input
+                type="checkbox"
+                checked={newsletter}
+                onChange={(event) => setNewsletter(event.target.checked)}
+                className={CHECKBOX}
+              />
+              <span className={CHECKBOX_LABEL}>
+                Put me on the weekly newsletter: one email, the studies that
+                landed that week.
+              </span>
+            </label>
 
             <button type="submit" disabled={busy} className={SUBMIT_BUTTON}>
-              {busy
-                ? "One moment…"
-                : signingUp
-                  ? "Build my feed →"
-                  : "Sign in →"}
+              {busy ? "One moment…" : "Build my feed →"}
             </button>
 
             {error ? (
@@ -306,41 +281,28 @@ export function JoinRoute({ mode }: { mode: "signup" | "login" }) {
               </p>
             ) : null}
 
-            {signingUp ? (
-              // The notice at the point of collection (Israeli PPL s.11, GDPR
-              // Art 13): what is collected, what for, and where the rest is.
-              <p className={COLLECTION_NOTICE}>
-                We use your email, name and password to run your account, and your
-                subjects and saves to order your feed, nothing else, and we never
-                sell them. You can download or delete it all from your profile.
-                By creating an account you agree to the{" "}
-                <Link to="/terms" className="underline">
-                  terms
-                </Link>
-                ; see the{" "}
-                <Link to="/privacy" className="underline">
-                  privacy policy
-                </Link>{" "}
-                for the details.
-              </p>
-            ) : null}
+            {/* The notice at the point of collection (Israeli PPL s.11, GDPR
+                Art 13): what is collected, what for, and where the rest is. */}
+            <p className={COLLECTION_NOTICE}>
+              We use your email, name and password to run your account, and your
+              subjects and saves to order your feed, nothing else, and we never
+              sell them. You can download or delete it all from your profile.
+              By creating an account you agree to the{" "}
+              <Link to="/terms" className="underline">
+                terms
+              </Link>
+              ; see the{" "}
+              <Link to="/privacy" className="underline">
+                privacy policy
+              </Link>{" "}
+              for the details.
+            </p>
 
             <p className={FORM_NOTE}>
-              {signingUp ? (
-                <>
-                  Free account. <Link to="/signin" className="underline">Already have an account? Sign in</Link>
-                </>
-              ) : (
-                <>
-                  <Link to="/forgot-password" className="underline">
-                    Forgot your password?
-                  </Link>
-                  <span aria-hidden> · </span>
-                  <Link to="/join" className="underline">
-                    Still don&apos;t have a user? Create one
-                  </Link>
-                </>
-              )}
+              Free account.{" "}
+              <button type="button" onClick={() => openLogin()} className="underline">
+                Already have an account? Sign in
+              </button>
             </p>
           </form>
         </div>
@@ -371,7 +333,7 @@ export function JoinRoute({ mode }: { mode: "signup" | "login" }) {
  * 409 is the opposite: signup cannot hide that an address is taken, because
  * saying so is the endpoint's whole job.
  */
-function readable(caught: unknown, signingUp: boolean): string {
+function readable(caught: unknown): string {
   if (caught instanceof ApiError) {
     if (caught.status === 409) {
       return "There is already an account with that email. Sign in instead.";
@@ -381,9 +343,7 @@ function readable(caught: unknown, signingUp: boolean): string {
       return "Too many attempts from here. Try again in a few minutes.";
     }
     if (caught.status === 422) {
-      return signingUp
-        ? "Check the email address, and that the password meets every requirement."
-        : "Check the email address.";
+      return "Check the email address, and that the password meets every requirement.";
     }
   }
   return "Something went wrong. Try again.";

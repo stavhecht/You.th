@@ -20,6 +20,7 @@ import { Moon, Search, Sun } from "lucide-react";
 import { useReader, readerInitials } from "@/features/reader/auth";
 import { useTheme } from "@/lib/theme";
 import { CategoryDrawer } from "./CategoryDrawer";
+import { useLoginPopup } from "./LoginPopup";
 import {
   AVATAR,
   HEADER_BAR,
@@ -44,6 +45,7 @@ export function SiteHeader() {
   const { reader, signedIn } = useReader();
   // Local, not in the URL: nobody wants a history entry for opening a menu.
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const openLogin = useLoginPopup();
 
   return (
     <>
@@ -86,11 +88,22 @@ export function SiteHeader() {
               <span className="hidden sm:inline">About</span>
             </NavLink>
 
-            <Link to={signedIn ? "/you" : "/signin"} className={NAV_LINK_ACCENT}>
-              <span className="hidden sm:inline">
-                {signedIn ? "Your feed" : "Sign in"}
-              </span>
-            </Link>
+            {signedIn ? (
+              // max-sm:hidden: below `sm` the label is hidden and the tab bar
+              // has both, so this would be an empty, invisible tab stop.
+              <Link to="/you" className={`${NAV_LINK_ACCENT} max-sm:hidden`}>
+                Your feed
+              </Link>
+            ) : (
+              // A button, not a link: signing in is the popup, there is no page.
+              <button
+                type="button"
+                onClick={() => openLogin()}
+                className={`${NAV_LINK_ACCENT} max-sm:hidden`}
+              >
+                Sign in
+              </button>
+            )}
 
             <Link
               to={signedIn ? "/you" : "/join"}

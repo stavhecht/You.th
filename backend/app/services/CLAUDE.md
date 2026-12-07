@@ -16,6 +16,20 @@ console is rejected as malformed rather than merely failing to resolve — the s
 survives a future change to either query. `lib/api/client.ts` picks which token to send from
 the path, never from the caller.
 
+**Sign in with Google (2026-12-07)** is `POST /api/readers/google` with Google's ID token,
+checked in `security/google.py` (signature against Google's keys, `aud` = `GOOGLE_CLIENT_ID`,
+issuer, expiry, `sub`, `email_verified`). `ReaderService.from_google` matches
+`readers.google_sub` (0011, Google's permanent account id) first, then the email, else creates
+the reader. A Google-created reader gets a random password nobody knows, so the session's `pwd`
+fingerprint and every password rule work unchanged, and "Forgot your password?" can still give
+them one. An **existing** account found by email is linked only when Google is the authority for
+the address (Gmail, or a Workspace `hd` claim) and it has no other `google_sub`; any other
+address on a Google account was verified once and may since belong to someone else, so it gets
+a 409 "sign in with your password". Matching on `sub` first is what lets such a reader, created
+by Google, sign in a second time: keyed on email alone, that rule refused them. That is no wider than the password reset, which already hands an account to
+whoever reads its inbox. A Google outage (keys unreachable) is a logged 503, never a 401.
+Unset `GOOGLE_CLIENT_ID` switches the whole thing off.
+
 ## Feed and subjects
 
 **A reader account orders the feed; it never narrows it.** `FeedService.page` gains a leading

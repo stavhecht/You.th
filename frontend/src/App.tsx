@@ -35,6 +35,7 @@ import { ReaderAuthProvider } from "./features/reader/auth";
 import { ErrorBoundary } from "./features/shell/ErrorBoundary";
 import { PublicLayout } from "./features/shell/PublicLayout";
 import { ROUTE_MESSAGE } from "./features/shell/styles";
+import { LoginPopupProvider, SignInRedirect } from "./features/shell/LoginPopup";
 import { ToastProvider } from "./features/shell/toast";
 import { AboutRoute } from "./routes/about";
 import { AccessibilityRoute } from "./routes/accessibility";
@@ -66,15 +67,15 @@ export function App() {
     <ReaderAuthProvider>
       <AuthProvider>
         <ToastProvider>
+          <LoginPopupProvider>
           <ErrorBoundary>
           <Routes>
             <Route element={<PublicLayout />}>
               <Route path="/" element={<FeedRoute />} />
               <Route path="/a/:slug" element={<ArticleRoute />} />
               <Route path="/about" element={<AboutRoute />} />
-              {/* Keyed so switching between the two never carries one form's fields into the other. */}
-              <Route path="/join" element={<JoinRoute key="join" mode="signup" />} />
-              <Route path="/signin" element={<JoinRoute key="signin" mode="login" />} />
+              <Route path="/join" element={<JoinRoute />} />
+              <Route path="/signin" element={<SignInRedirect />} />
               <Route path="/forgot-password" element={<ForgotPasswordRoute />} />
               <Route path="/verify" element={<VerifyRoute />} />
               <Route path="/you" element={<YouRoute />} />
@@ -98,6 +99,7 @@ export function App() {
             />
           </Routes>
           </ErrorBoundary>
+          </LoginPopupProvider>
         </ToastProvider>
       </AuthProvider>
     </ReaderAuthProvider>

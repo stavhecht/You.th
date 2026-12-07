@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -30,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domain.enums import ArticleStatus, Subject
 from app.domain.models import Article, Reader, ReaderFolder, ReaderSave
 from app.security.auth import hash_password
+from app.security.google import GoogleIdentity
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +103,50 @@ class ReaderService:
         )
         await self._session.flush()
         logger.info("reader %s signed up", reader.id)
+        return reader
+
+    async def from_google(self, google: GoogleIdentity) -> Reader:
+        """The account a verified Google sign-in belongs to, created if there is none.
+
+        Matched on Google's `sub` first: that is the account that signed in
+        before, whatever its address is now. Failing that, an existing account
+        with the address is linked only when Google is the current authority for
+        it (`google_owns_address`) and it is not already linked to a different
+        Google account. That is no wider than the password reset, which already
+        hands an account to whoever reads its inbox.
+
+        A new account gets a random password nobody knows. It keeps every
+        password-based rule unchanged (the session is bound to the hash), and
+        the reader can still set a real one with "Forgot your password?".
+        Either way the address is now confirmed, because Google confirmed it.
+        """
+        reader = (
+            await self._session.execute(
+                select(Reader).where(
+                    Reader.google_sub == google.sub, Reader.is_active.is_(True)
+                )
+            )
+        ).scalar_one_or_none()
+        if reader is None:
+            reader = await self.by_email(google.email)
+            if reader is not None:
+                if not google.google_owns_address or reader.google_sub is not None:
+                    raise EmailAlreadyRegistered(
+                        "An account with this email already exists. "
+                        "Sign in with your password."
+                    )
+            else:
+                reader = await self.signup(
+                    email=google.email,
+                    password=secrets.token_urlsafe(32),
+                    display_name=(google.name or "").strip()[:80]
+                    or google.email.split("@")[0][:80],
+                )
+            reader.google_sub = google.sub
+            await self._session.flush()
+        if reader.email_verified_at is None:
+            reader.email_verified_at = datetime.now(UTC)
+            await self._session.flush()
         return reader
 
     async def set_password(self, reader: Reader, password: str) -> None:

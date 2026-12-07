@@ -20,7 +20,7 @@ import type { Page, Response } from "@playwright/test";
 
 import { PUBLISHED, expect, test } from "./fixtures";
 
-const PAGES = ["/", "/about", "/join", "/signin", "/contact"];
+const PAGES = ["/", "/about", "/join", "/contact"];
 
 /**
  * Visible controls whose tap area is under `min` CSS px on either side.
@@ -32,7 +32,10 @@ function smallTargets(page: Page, min: number): Promise<string[]> {
   return page.evaluate((min) => {
     const px = (v: string) => (v.endsWith("px") ? Math.min(0, parseFloat(v)) : 0);
     return [...document.querySelectorAll("button, a[href], [role='button'], input, select, textarea")]
+      // WCAG 2.5.8's inline exception: a target in a sentence is sized by the text.
+      // Buttons too, but only in a <p>: "Sign in" in a sentence opens the popup.
       .filter((el) => !(el.tagName === "A" && el.closest("p, li")))
+      .filter((el) => !(el.tagName === "BUTTON" && el.closest("p")))
       .filter((el) => !el.closest("[inert], [aria-hidden='true']"))
       .filter((el) => !el.classList.contains("sr-only")) // the skip link: it appears full size on focus
       .map((el) => {
@@ -77,7 +80,7 @@ test("an article: every control is big enough to tap @phone", async ({ page }) =
 });
 
 for (const theme of ["light", "dark"] as const) {
-  for (const path of [...PAGES, "/privacy", "/accessibility", "article"]) {
+  for (const path of [...PAGES, "/privacy", "/accessibility", "article", "sign-in popup"]) {
     test(`${path} in the ${theme} theme has no WCAG AA violations`, async ({ page }) => {
       // The key public/theme.js reads before first paint.
       await page.addInitScript((t) => localStorage.setItem("youth.theme", t), theme);
@@ -87,6 +90,10 @@ for (const theme of ["light", "dark"] as const) {
         await page.goto("/");
         await page.getByRole("link", { name: new RegExp(PUBLISHED.creatine) }).first().click();
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      } else if (path === "sign-in popup") {
+        await page.goto("/");
+        await page.getByRole("banner").getByRole("button", { name: "Sign in" }).click();
+        await expect(page.getByRole("dialog")).toBeVisible();
       } else {
         await page.goto(path);
       }

@@ -29,8 +29,16 @@ mirroring a Next `app/` tree one-for-one, and keep `window` out of render paths 
 route level.
 
 **Two route groups that share only `App.tsx`.** The public site (`/`, `/a/:slug`, `/about`,
-`/join`, `/signin`, `/forgot-password`, `/you`, `/contact`, `/privacy`, `/terms`, `/accessibility`) renders under `PublicLayout` — site bar, category drawer, mobile
-tab bar. The review desk is at **`/review`**, is lazy-loaded, and renders `ReviewHeader`
+`/join`, `/forgot-password`, `/you`, `/contact`, `/privacy`, `/terms`, `/accessibility`) renders under `PublicLayout` — site bar, category drawer, mobile
+tab bar. There is no sign-in page (2026-12-07): signing in, and asking for a reset link, is
+the one `LoginPopup`, opened with `useLoginPopup()`. `/forgot-password` is only where the
+reset email's `?token=` link lands; the backend builds that URL, so the path must stay.
+`/signin` survives only as `SignInRedirect` (old bookmarks, saved logins): the feed with the
+popup open. The popup is a native `<dialog>`; a backdrop click closes it only when the pointer
+also went *down* on the backdrop, because a drag out of a field lands on the dialog too and
+lost the typed password. Google's button needs `accounts.google.com/gsi/` in the production
+CSP (`ops/Caddyfile`, script/style/connect/frame); without it the button fails only in
+production, and the browser tests run with `GOOGLE_CLIENT_ID=""` so they never load it. The review desk is at **`/review`**, is lazy-loaded, and renders `ReviewHeader`
 instead. Nothing public links to it. That is chrome and discoverability, *not* access control:
 a URL is not a secret, and what actually keeps readers out is `RequireAuth` plus the
 router-level bearer check on every `/api/console/*` route. Public routes must never import
@@ -98,7 +106,7 @@ what is under 44 px as an annotation, not a failure — the pills are 36–40 px
 tap area counts an absolutely placed `::after` (how the header's menu, avatar and theme
 icons, the hero's pause button and the password eye reach ~44 px without looking bigger)
 and a checkbox is measured by its `<label>`. The footer links were 18 px tall; they are 44 px
-rows now. *axe*: no WCAG AA violation on eight public pages in **both themes** — the
+rows now. *axe*: no WCAG AA violation on eight public pages and the open sign-in popup in **both themes** — the
 `/accessibility` statement promises AA contrast in light and dark, and axe found the dark
 `--ew-ink-3` at 4.44:1 on a feed tile (now `#9c958e`, 4.7:1). Retuning `youth.css` is what
 this catches. *Script weight*: `/` loads under 650 KB of JavaScript (measured 436,563 bytes;

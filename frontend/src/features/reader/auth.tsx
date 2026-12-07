@@ -31,6 +31,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { setReaderToken } from "@/lib/api/client";
 import {
   fetchMe,
+  googleSignIn,
   login as loginRequest,
   signup as signupRequest,
   updateMe as updateMeRequest,
@@ -52,6 +53,7 @@ interface ReaderAuthState {
   status: "loading" | "authenticated" | "anonymous";
   signedIn: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithGoogle: (credential: string) => Promise<void>;
   signup: (input: SignupInput) => Promise<void>;
   update: (patch: {
     displayName?: string;
@@ -126,6 +128,14 @@ export function ReaderAuthProvider({ children }: { children: ReactNode }) {
     [adopt],
   );
 
+  const loginWithGoogle = useCallback(
+    async (credential: string) => {
+      const { token, reader: me } = await googleSignIn(credential);
+      adopt(token, me);
+    },
+    [adopt],
+  );
+
   const signup = useCallback(
     async (input: SignupInput) => {
       const { token, reader: me } = await signupRequest(input);
@@ -163,11 +173,12 @@ export function ReaderAuthProvider({ children }: { children: ReactNode }) {
       status,
       signedIn: status === "authenticated",
       login,
+      loginWithGoogle,
       signup,
       update,
       logout,
     }),
-    [reader, status, login, signup, update, logout],
+    [reader, status, login, loginWithGoogle, signup, update, logout],
   );
 
   return (

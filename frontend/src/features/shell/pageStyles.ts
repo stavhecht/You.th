@@ -203,8 +203,9 @@ export const COLLECTION_NOTICE =
   "mt-3.5 font-body text-[12.5px] leading-[1.5] text-ink-3";
 
 export const SITE_FOOTER =
-  "mx-auto flex w-full max-w-page flex-wrap items-center gap-x-5 gap-y-2 border-t border-rule-soft px-gutter py-6 font-body text-[12px] uppercase tracking-[0.12em] text-ink-3";
-export const SITE_FOOTER_LINK = "transition-colors hover:text-ink";
+  "mx-auto flex w-full max-w-page flex-wrap items-center gap-x-5 border-t border-rule-soft px-gutter py-3 font-body text-[12px] uppercase tracking-[0.12em] text-ink-3";
+/** 44px tall rows, so each link is a whole tap target on a phone; the footer's own padding shrank to match. */
+export const SITE_FOOTER_LINK = "inline-flex min-h-11 items-center transition-colors hover:text-ink";
 
 /* --- "Your data" on /you --------------------------------------------------- */
 

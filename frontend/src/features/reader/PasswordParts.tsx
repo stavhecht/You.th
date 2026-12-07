@@ -26,7 +26,7 @@ export function RevealToggle({ shown, onToggle }: { shown: boolean; onToggle: ()
       onClick={onToggle}
       aria-label={shown ? "Hide password" : "Show password"}
       aria-pressed={shown}
-      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-2 text-ink-3 hover:text-ink"
+      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-2 text-ink-3 hover:text-ink after:absolute after:-inset-1.5"
     >
       {shown ? <Eye size={17} aria-hidden /> : <EyeOff size={17} aria-hidden />}
     </button>

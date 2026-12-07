@@ -37,7 +37,7 @@ async def session() -> Any:
             await connection.execute(sa.text("SELECT email_verified_at FROM readers LIMIT 1"))
     except Exception:
         await engine.dispose()
-        pytest.skip(f"no database with migration 0010 at {DATABASE_URL}")
+        pytest.skip(f"no migrated database (readers.email_verified_at) at {DATABASE_URL}")
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     async with factory() as db:
         try:

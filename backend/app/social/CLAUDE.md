@@ -8,7 +8,7 @@ Loaded when you work under this directory; the root [CLAUDE.md](../../../CLAUDE.
 
 **Social listening and product discovery (`app/social`, `app/products`, `app/intel`) are two
 more proposers, beside the trend search and the MeSH scan, not inside them** (2026-11-04,
-migration `0002_social_products.sql`). Nothing in `app/research` or `app/discovery` imports
+their tables now in `0001_initial.sql`). Nothing in `app/research` or `app/discovery` imports
 them (`test_social_scope.py`), the trend search's output fields and `trend-v1` weights are
 pinned by that test, and neither module ever enqueues an article. What to know:
 

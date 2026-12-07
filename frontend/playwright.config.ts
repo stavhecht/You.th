@@ -54,6 +54,8 @@ export default defineConfig({
         // Signup mails a confirmation link; the browser tests sign up dozens of
         // made-up readers and must not mail any of them.
         SMTP_PASSWORD: "",
+        // No Google button: the tests must not load accounts.google.com.
+        GOOGLE_CLIENT_ID: "",
       },
     },
     {

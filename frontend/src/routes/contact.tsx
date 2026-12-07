@@ -21,6 +21,7 @@ import { Link } from "react-router-dom";
 
 import { submitContact } from "@/lib/api/reader";
 import { EMAIL_HINT, isEmail } from "@/lib/email";
+import { useLoginPopup } from "@/features/shell/LoginPopup";
 import { useReader } from "@/features/reader/auth";
 import { ApiError } from "@/lib/api/client";
 import {
@@ -78,6 +79,7 @@ function refusalReason(caught: unknown): string | null {
 export function ContactRoute() {
   usePageMeta("Get in touch");
   const { reader, signedIn } = useReader();
+  const openLogin = useLoginPopup();
   const [nameError, setNameError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -160,9 +162,9 @@ export function ContactRoute() {
             </Link>
           ) : (
             <>
-              <Link to="/signin" className="underline">
+              <button type="button" onClick={() => openLogin()} className="underline">
                 Sign in
-              </Link>{" "}
+              </button>{" "}
               to suggest one
             </>
           )}

@@ -69,3 +69,37 @@ test("sign up, save an article, find it on the shelf, then delete the account", 
     page.getByRole("banner").getByRole("link", { name: "Create an account" }),
   ).toBeVisible();
 });
+
+test("a returning reader signs in from the popup, the only way in", async ({ page }) => {
+  const email = freshEmail("returning");
+  await signUp(page, email);
+  await page.evaluate(() => window.localStorage.clear());
+  await page.goto("/");
+
+  await page.getByRole("banner").getByRole("button", { name: "Sign in" }).click();
+  const popup = page.getByRole("dialog", { name: "Sign in to your feed." });
+  await popup.locator('input[name="email"]').fill(email);
+  await popup.locator('input[name="password"]').fill("Wrong-password-9");
+  await popup.getByRole("button", { name: "Sign in →" }).click();
+  await expect(popup.getByText("That email and password do not match.")).toBeVisible();
+
+  // Pressing in a field and letting go past the popup's edge is not a backdrop click.
+  const field = await popup.locator('input[name="password"]').boundingBox();
+  if (!field) throw new Error("no password field");
+  await page.mouse.move(field.x + 10, field.y + field.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  await expect(popup).toBeVisible();
+
+  await popup.locator('input[name="password"]').fill(READER_PASSWORD);
+  await popup.getByRole("button", { name: "Sign in →" }).click();
+  await expect(popup).toBeHidden();
+  await expect(page.getByRole("link", { name: "Your profile" })).toBeVisible();
+});
+
+test("the old /signin address opens the popup on the feed", async ({ page }) => {
+  await page.goto("/signin");
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("dialog", { name: "Sign in to your feed." })).toBeVisible();
+});

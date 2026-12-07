@@ -193,7 +193,7 @@ class SourceChunk(Base):
 
     Written by ``retrieval/cache.py``, read by ``retrieval/rerank.py``, which
     scores a paper by its best chunk. Deliberately not ANN-indexed; see
-    ``migrations/0002_source_chunks.sql``.
+    the ``source_chunks`` table in ``migrations/0001_initial.sql``.
     """
 
     __tablename__ = "source_chunks"
@@ -445,6 +445,8 @@ class Reader(Base):
     #: When the reader opened the link mailed to this address. NULL: not yet
     #: confirmed, never "confirmed long ago" (0010).
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Google's permanent id for the account this reader signs in with.
+    google_sub: Mapped[str | None] = mapped_column(Text, unique=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

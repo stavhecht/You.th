@@ -206,7 +206,7 @@
 
     --ew-ink: #f2efea;      /* ≈14.9:1 */
     --ew-ink-2: #c2bcb5;    /* ≈8.6:1  */
-    --ew-ink-3: #98918a;    /* ≈5.7:1  */
+    --ew-ink-3: #9c958e;    /* ≈6.0:1; 4.7:1 on the tile - #98918a was 4.44:1 there (axe, 2026-12-06) */
     --ew-ink-4: #8f877f;    /* ≈5.1:1 on bg, 4.6:1 on surface - was 4.0:1 */
 
     --ew-rule: #443f3b;

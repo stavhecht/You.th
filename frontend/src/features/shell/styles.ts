@@ -62,9 +62,12 @@ export const WORDMARK = "block leading-none";
 export const WORDMARK_IMAGE =
   "youth-mark block h-[clamp(36px,11.4vw,44px)] w-auto max-w-none sm:h-[51px]";
 
+// The bar's small icon controls (menu, avatar, theme) each carry an invisible
+// `after:` box that widens the tap area to ~44px on a phone without changing
+// how they look. Sized to the gaps between them, so no two areas overlap.
 /** The hamburger - three rules, drawn rather than iconified. */
 export const MENU_BUTTON =
-  "flex flex-none items-center gap-2.5 border-0 bg-transparent p-1.5 text-ink transition-colors hover:text-accent-ink";
+  "relative flex flex-none items-center gap-2.5 border-0 bg-transparent p-1.5 text-ink after:absolute after:-inset-x-[3px] after:-inset-y-2.5 transition-colors hover:text-accent-ink";
 export const MENU_BARS = "flex w-[17px] flex-col gap-[3px]";
 export const MENU_BAR = "h-[2px] bg-current";
 
@@ -107,10 +110,10 @@ export const NAV_LINK_ACCENT = `${NAV_LINK} text-accent-ink hover:text-accent`;
 
 /** The avatar. Ink-filled, so it reads as a person rather than a control. */
 export const AVATAR =
-  "flex h-7 w-7 flex-none items-center justify-center rounded-full bg-invert font-ui text-[11.5px] font-bold leading-none tracking-[0.04em] text-invert-fg";
+  "relative flex h-7 w-7 flex-none items-center justify-center rounded-full bg-invert after:absolute after:-inset-x-1.5 after:-inset-y-2 font-ui text-[11.5px] font-bold leading-none tracking-[0.04em] text-invert-fg";
 
 export const THEME_TOGGLE =
-  "flex flex-none items-center justify-center rounded-full border border-rule bg-transparent p-[7px] leading-none text-ink-3 transition-colors hover:border-ink hover:text-ink";
+  "relative flex flex-none items-center justify-center rounded-full border border-rule bg-transparent p-[7px] after:absolute after:-inset-x-1.5 after:-inset-y-2 leading-none text-ink-3 transition-colors hover:border-ink hover:text-ink";
 
 /* ── the categories drawer ──────────────────────────────────────────────── */
 

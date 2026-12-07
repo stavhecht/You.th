@@ -17,6 +17,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { useReader } from "@/features/reader/auth";
 import { CategoryDrawer } from "./CategoryDrawer";
+import { useLoginPopup } from "./LoginPopup";
 import { TAB_BAR, tabButton } from "./styles";
 
 export function MobileTabBar() {
@@ -24,14 +25,18 @@ export function MobileTabBar() {
   const { pathname } = useLocation();
   const { signedIn } = useReader();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const openLogin = useLoginPopup();
 
+  // `open` is what a tab without a route does instead of navigating.
   const tabs = [
     { name: "Feed", to: "/" },
-    { name: "Categories", to: null },
+    { name: "Categories", to: null, open: () => setDrawerOpen(true) },
     { name: "Saved", to: "/you" },
     // "Sign in", not "Join": the header shows neither on a phone, and a
-    // returning reader has no other way in. The sign-in page links to Join.
-    { name: signedIn ? "You" : "Sign in", to: signedIn ? "/you" : "/signin" },
+    // returning reader has no other way in. The popup links to Join.
+    signedIn
+      ? { name: "You", to: "/you" }
+      : { name: "Sign in", to: null, open: () => openLogin() },
   ];
 
   return (
@@ -40,7 +45,7 @@ export function MobileTabBar() {
         {tabs.map((tab) => (
           <button
             key={tab.name}
-            onClick={() => (tab.to ? navigate(tab.to) : setDrawerOpen(true))}
+            onClick={() => (tab.to ? navigate(tab.to) : tab.open?.())}
             aria-current={tab.to && pathname === tab.to ? "page" : undefined}
             className={tabButton(Boolean(tab.to) && pathname === tab.to)}
           >

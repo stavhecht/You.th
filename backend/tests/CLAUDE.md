@@ -32,7 +32,7 @@ query planner. A green `pytest` with the DB down is a much weaker signal than it
 | `test_feed_search.py` | `approve()` indexing the *edited* body through `article_search_document`, drafts never answering a search, citation markers and `topic` staying out of the index, and the typo fallback answering only when full text found nothing and the query used no `-word` |
 | `test_research_db.py` | the research candidates' three decision CHECKs, single-flight (the check *and* the `research_runs_one_active` index), the worker's claim, checkpoint upserts by primary key, topic resolution and observation upserts being idempotent, history pruning keeping referenced topics, and feed state storing SQL `NULL` (it deletes the rows it commits) |
 | `test_review_locking.py` | `approve`, `save_edits` and `reject` locking the article row, so an autosave racing Approve cannot write unapproved text onto a published article |
-| `test_social_db.py` | social listening and product discovery against `youth_test` (see below; it also skips when that database lacks migration 0002) |
+| `test_social_db.py` | social listening and product discovery against `youth_test` (see below; it also skips when that database lacks the social tables) |
 | `test_article_lifecycle.py` | withdrawal leaving every public surface, the withdrawn-needs-a-reason CHECK, a correction draft never reaching readers until published, `set_meta` keeping the model's values and refusing a verdict above the ceiling |
 | `test_promote_locking.py` | two presses of Generate draft queueing one run, on the MeSH and research desks (**`youth_test`**: its rows are committed, and a queued run in the dev database is claimed by the docker worker) |
 | `test_reviewer_account.py` | a password change signing out the old session, the wrong-current-password refusal, a forgotten password reset from the emailed link (captured, never sent; single use; signs out old sessions), the same answer for an unknown address, a reader's reset link refused, and a token with no `typ` refused |
@@ -85,7 +85,7 @@ would queue social and product runs in the dev database.
 **`test_social_db.py` runs against `youth_test`, not the dev database** (override with
 `SOCIAL_TEST_DATABASE_URL`), and truncates only the social/product tables around each test:
 the daily and weekly runs read *whole* tables, so dev data would change their answers and
-`prune` would delete real posts. It skips when `youth_test` lacks migration 0002 — apply it
+`prune` would delete real posts. It skips when `youth_test` lacks the social tables — migrate it
 there with `DATABASE_URL=…/youth_test python -m scripts.migrate`. A test that inserts a
 reviewer must remove `social_candidates` first: deleting a user SET-NULLs `decided_by`, which
 the decided-has-reviewer CHECK refuses.

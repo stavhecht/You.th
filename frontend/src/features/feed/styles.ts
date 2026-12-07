@@ -58,7 +58,7 @@ export const HERO_VIDEO =
  * comfortable hit area around a small glyph.
  */
 export const HERO_TOGGLE =
-  "absolute bottom-3 right-3 flex h-8 w-8 items-center justify-center border-0 bg-transparent p-0 font-body text-[15px] leading-none text-[#f4f0ed] opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100";
+  "absolute bottom-3 right-3 flex h-8 w-8 items-center justify-center border-0 bg-transparent p-0 font-body text-[15px] leading-none text-[#f4f0ed] opacity-70 after:absolute after:-inset-1.5 transition-opacity hover:opacity-100 focus-visible:opacity-100";
 
 /**
  * The statement over the hero video.

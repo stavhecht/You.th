@@ -581,6 +581,11 @@ class Settings(BaseSettings):
     contact_notify_to: str = "editorial@example.com"
     #: Where the public site is served, for links in emails (password reset).
     public_site_url: str = "http://localhost:5173"
+    #: The OAuth Client ID (not the secret) of a Google Cloud "Web application"
+    #: client, for "Sign in with Google". Empty switches Google sign-in off: the
+    #: button is not shown and `/api/readers/google` answers 404. The client's
+    #: Authorized JavaScript origins must list the site (PUBLIC_SITE_URL).
+    google_client_id: str = ""
 
     # --- article media ---
     #: Per-file ceiling. Generous for a photo, small enough that a stray upload

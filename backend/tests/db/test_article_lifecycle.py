@@ -33,7 +33,7 @@ async def session() -> Any:
             await connection.execute(sa.text("SELECT correction_draft FROM articles LIMIT 1"))
     except Exception:
         await engine.dispose()
-        pytest.skip(f"no database with migration 0008 at {DATABASE_URL}")
+        pytest.skip(f"no migrated database (articles.correction_draft) at {DATABASE_URL}")
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     async with factory() as db:
         try:

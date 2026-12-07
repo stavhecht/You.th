@@ -3,7 +3,7 @@
 The daily and weekly runs read whole tables, so these tests run on the
 end-to-end database, never the dev one, and empty only the new modules' tables
 (``SOCIAL_TABLES``) around each test. Skipped when ``youth_test`` is absent or
-lacks migration 0002 — **a skipped run verifies none of this**. Every external
+lacks the social tables — **a skipped run verifies none of this**. Every external
 API is a fake; no request leaves the process.
 """
 
@@ -78,7 +78,7 @@ async def factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
             await connection.execute(sa.text("SELECT 1 FROM collection_runs LIMIT 1"))
     except Exception:
         await engine.dispose()
-        pytest.skip(f"no youth_test database with migration 0002 at {URL}")
+        pytest.skip(f"no youth_test database with the social tables at {URL}")
     assert name.endswith("_test"), f"refusing to truncate {name!r}: not a *_test database"
     truncate = sa.text(f"TRUNCATE {SOCIAL_TABLES} RESTART IDENTITY CASCADE")
     async with engine.begin() as connection:

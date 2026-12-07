@@ -19,7 +19,7 @@ the path, never from the caller.
 **Sign in with Google (2026-12-07)** is `POST /api/readers/google` with Google's ID token,
 checked in `security/google.py` (signature against Google's keys, `aud` = `GOOGLE_CLIENT_ID`,
 issuer, expiry, `sub`, `email_verified`). `ReaderService.from_google` matches
-`readers.google_sub` (0011, Google's permanent account id) first, then the email, else creates
+`readers.google_sub` (Google's permanent account id) first, then the email, else creates
 the reader. A Google-created reader gets a random password nobody knows, so the session's `pwd`
 fingerprint and every password rule work unchanged, and "Forgot your password?" can still give
 them one. An **existing** account found by email is linked only when Google is the authority for

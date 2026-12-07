@@ -8,7 +8,7 @@
 -- match settings.embedding_dim in the application config.
 --
 -- ---------------------------------------------------------------------------
--- This file is a squashed baseline, collapsed five times. The first pass folded
+-- This file is a squashed baseline, collapsed seven times. The first pass folded
 -- in retry bookkeeping, the removal of an unused HNSW index, and run
 -- heartbeats. The second (2026-08-21) folded in the `narrative_review` study
 -- type and the per-stage token ledger. The third, the same day, folded in
@@ -22,8 +22,8 @@
 -- than as history at the top of the file.
 --
 -- **The condition, not the habit.** Squashing is free only while every database
--- holding this schema can be dropped and rebuilt. Nothing is deployed, so that
--- is still true; it stops being true the first time this runs somewhere whose
+-- holding this schema can be dropped and rebuilt. Nothing is deployed (checked
+-- again 2026-12-07: CI builds both databases from this file), so that is still true; it stops being true the first time this runs somewhere whose
 -- contents are not reproducible. The second squash was not free even here — the
 -- local database held 92 cached sources and two articles, and rebuilding it
 -- meant a pg_dump of the data, a drop of the volume, and a restore. The fourth
@@ -61,6 +61,17 @@
 -- than an accident. From here every schema change is a new numbered file,
 -- starting at 0002.
 --
+-- The seventh (2026-12-07) folded in 0002–0011: social listening, product
+-- discovery and the collection-run queue, minus the nine write-only columns
+-- 0004 and 0006 dropped, with `social_topics.question`,
+-- `products.confirmation_checked_at` and the `retraction_sweep` / `mesh_scan`
+-- run kinds; article withdrawal and corrections (`withdrawn`, the `withdrawn_*`,
+-- `correction_draft`, `corrections` and `original_meta` columns); and
+-- `readers.email_verified_at` and `readers.google_sub`. Added columns keep
+-- their place at the end of their table, so a fresh build and the existing
+-- databases dump identically; the dev and test databases kept their data, with
+-- `schema_migrations` collapsed after that diff showed no change.
+--
 -- ORDERING. Two things move relative to where they were written. The shared
 -- trigger functions are defined before the first table that attaches a trigger,
 -- rather than after every table, so `readers` can carry its `touch_updated_at`
@@ -89,7 +100,11 @@ CREATE TYPE article_status AS ENUM (
     'published',
     'rejected',
     'validation_failed',
-    'draft_failed'
+    'draft_failed',
+    -- A published article a reviewer took down (ReviewService.withdraw(), with
+    -- a required reason). Every public query filters on `published`, so the
+    -- status change is the whole takedown.
+    'withdrawn'
 );
 
 CREATE TYPE verdict AS ENUM (
@@ -186,7 +201,9 @@ CREATE TYPE discovery_scan_mode        AS ENUM ('scan', 'bootstrap');
 CREATE TYPE discovery_descriptor_kind  AS ENUM ('substance', 'outcome', 'stoplisted');
 CREATE TYPE discovery_candidate_status AS ENUM ('proposed', 'promoted', 'dismissed', 'expired');
 -- 'research': a reviewer promoting a topic the research agent proposed.
-CREATE TYPE run_origin                 AS ENUM ('console', 'discovery', 'research');
+-- 'social': a promoted social topic, so the token ledger can tell what social
+-- listening cost with one WHERE.
+CREATE TYPE run_origin                 AS ENUM ('console', 'discovery', 'research', 'social');
 
 -- ---------------------------------------------------------------------------
 -- Shared trigger functions
@@ -539,6 +556,27 @@ CREATE TABLE articles (
 -- below (NULL until published). See that function for what is indexed.
 ALTER TABLE articles ADD COLUMN search_document tsvector;
 
+-- Withdrawing and correcting a published article. Withdrawal records who, when
+-- and why, like a rejection does. A correction is typed into
+-- `correction_draft`, never into `edited_content`: the feed serves
+-- `edited_content` live, so an autosave there would publish a half-typed
+-- sentence. Publishing the correction moves the draft across and appends
+-- {at, by, note} to `corrections`, which the article page shows.
+-- `original_meta` keeps the model's own headline, summary, verdict and
+-- qualifier the first time a reviewer changes one of them, so "what the model
+-- wrote" stays answerable for those four fields as `original_content` keeps it
+-- for the body. NULL means never edited.
+ALTER TABLE articles
+    ADD COLUMN withdrawal_reason TEXT,
+    ADD COLUMN withdrawn_at      TIMESTAMPTZ,
+    ADD COLUMN withdrawn_by      UUID REFERENCES users (id) ON DELETE SET NULL,
+    ADD COLUMN correction_draft  JSONB,
+    ADD COLUMN corrections       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN original_meta     JSONB,
+    ADD CONSTRAINT articles_withdrawn_requires_reason CHECK (
+        status <> 'withdrawn' OR (withdrawal_reason IS NOT NULL AND withdrawn_at IS NOT NULL)
+    );
+
 COMMENT ON COLUMN articles.generated_imagery IS
     'Both frames of the generated illustration, each with the prompt, model and '
     'seed that made it. `lead` is also an image node in original_content; '
@@ -870,7 +908,20 @@ CREATE TABLE readers (
 
     is_active     BOOLEAN NOT NULL DEFAULT TRUE,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    -- When the reader proved the address is theirs. Signup never checked that:
+    -- anyone could open an account in someone else's name, switch the
+    -- newsletter on for them, and send topic suggestions "from" that address.
+    -- NULL means not confirmed.
+    email_verified_at TIMESTAMPTZ,
+
+    -- Google's `sub` claim: its permanent, never-reused id for the account the
+    -- reader signs in with. Matched first on every Google sign-in; without it
+    -- the only key was the email, and a reader Google created from an address
+    -- Google does not own (not Gmail, not Workspace) was refused the second
+    -- time. NULL: never signed in with Google.
+    google_sub    TEXT UNIQUE
 );
 
 CREATE UNIQUE INDEX readers_email_key ON readers (lower(email));
@@ -1465,6 +1516,216 @@ CREATE INDEX research_candidates_topic_idx ON research_candidates (topic_ref_id)
 -- Novelty reads every decided candidate of the last months.
 CREATE INDEX research_candidates_decided_idx ON research_candidates (decided_at DESC)
     WHERE status IN ('promoted', 'dismissed');
+
+-- ---------------------------------------------------------------------------
+-- Social listening, product discovery, and the collection-run queue
+-- ---------------------------------------------------------------------------
+--
+-- Two discovery modules beside the Trend Search Agent and the MeSH scan, each
+-- with its own tables. Nothing here alters a research_* or discovery_* table,
+-- and nothing reads into their scores: relationships between the four systems
+-- are computed at read time from keys they already store (app/intel/related.py),
+-- so no link table can go stale or outlive what it links.
+--
+-- OBSERVATION / CANDIDATE / ASSESSMENT stay apart:
+--   observations: social_post_observations, product_observations (append-only)
+--   candidates:   social_candidates, products
+--   assessments:  social_candidates.momentum, social_candidates.evidence
+--
+-- RETENTION. YouTube's developer policies require stored API data to be
+-- refreshed or deleted within 30 days. Raw posts not refreshed for
+-- `social_retention_days` (validator: at most 30) are deleted, and everything
+-- hanging off them cascades: observations, topic links, product observations.
+
+-- The worker's queue for collection work: daily social collection, the weekly
+-- social analysis, and weekly product discovery. One active row per kind, the
+-- same single-flight-as-a-constraint shape as research_runs_one_active.
+-- `collection_status` is per platform/source: {"youtube": {"status": "SUCCESS",
+-- "calls": 17, "items": 412, "detail": null, "failures": [...]}}. The status
+-- vocabulary is SUCCESS | EMPTY | UNAVAILABLE | RATE_LIMITED | ERROR |
+-- NOT_CONFIGURED, and only SUCCESS and EMPTY count as a day of coverage.
+CREATE TABLE collection_runs (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    label             TEXT NOT NULL UNIQUE,
+    -- `retraction_sweep` re-checks cited papers against the retraction record
+    -- every week; `mesh_scan` is the trend scan, run by the worker so it shares
+    -- the worker's PubMed rate limit instead of doubling it.
+    kind              TEXT NOT NULL
+        CHECK (kind IN ('social_daily', 'social_weekly', 'product_discovery',
+                        'retraction_sweep', 'mesh_scan')),
+    status            TEXT NOT NULL DEFAULT 'queued'
+        CHECK (status IN ('queued', 'running', 'completed', 'failed')),
+    collection_status JSONB NOT NULL DEFAULT '{}'::jsonb,
+    stats             JSONB NOT NULL DEFAULT '{}'::jsonb,
+    notes             JSONB NOT NULL DEFAULT '[]'::jsonb,
+    error             JSONB,
+    heartbeat_at      TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at        TIMESTAMPTZ,
+    finished_at       TIMESTAMPTZ
+);
+
+CREATE INDEX collection_runs_claimable_idx ON collection_runs (created_at)
+    WHERE status = 'queued';
+CREATE UNIQUE INDEX collection_runs_one_active_per_kind ON collection_runs (kind)
+    WHERE status IN ('queued', 'running');
+-- The scheduler's due-ness check and the analytics' coverage read.
+CREATE INDEX collection_runs_finished_idx ON collection_runs (kind, finished_at DESC)
+    WHERE status = 'completed';
+
+-- One video or post. Identity is the platform's own id. Creator information is
+-- two columns rather than a table: an independent-creator count is a COUNT
+-- DISTINCT over them, and nothing else about a creator is stored.
+CREATE TABLE social_posts (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    platform            TEXT NOT NULL,
+    platform_post_id    TEXT NOT NULL,
+    url                 TEXT NOT NULL,
+    title               TEXT NOT NULL,
+    description         TEXT,
+    creator_platform_id TEXT,
+    creator_name        TEXT,
+    published_at        TIMESTAMPTZ,
+    last_collected_at   TIMESTAMPTZ NOT NULL,
+    CONSTRAINT social_posts_identity UNIQUE (platform, platform_post_id)
+);
+
+CREATE INDEX social_posts_published_idx ON social_posts (platform, published_at DESC);
+CREATE INDEX social_posts_retention_idx ON social_posts (last_collected_at);
+
+-- One reading of a post's public counters. Append-only: a later reading never
+-- overwrites an earlier one, which is what makes a view velocity computable.
+-- NULL is "the platform did not say" (hidden likes, disabled comments), never
+-- zero.
+CREATE TABLE social_post_observations (
+    post_id           UUID NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+    collection_run_id UUID NOT NULL REFERENCES collection_runs(id) ON DELETE CASCADE,
+    observed_at       TIMESTAMPTZ NOT NULL,
+    views             BIGINT,
+    likes             BIGINT,
+    comments          BIGINT,
+    PRIMARY KEY (post_id, collection_run_id)
+);
+
+CREATE INDEX social_post_observations_post_idx
+    ON social_post_observations (post_id, observed_at DESC);
+CREATE INDEX social_post_observations_observed_idx
+    ON social_post_observations (observed_at);
+
+-- A social topic's identity: the same topic_key() the trend search uses, so a
+-- social topic and a trend topic about the same thing share a key exactly.
+-- Separate from research_topics on purpose: a row there feeds the trend
+-- search's history and novelty, and social activity must not move its scores.
+CREATE TABLE social_topics (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    topic_key     TEXT NOT NULL UNIQUE,
+    label         TEXT NOT NULL,
+    subject       TEXT NOT NULL,
+    outcome       TEXT NOT NULL DEFAULT '',
+    category      TEXT NOT NULL,
+    last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- The question the topic's article would answer, written once by a model
+    -- call over its post titles (app/social/questions.py). NULL: not written
+    -- yet; the desk and a promotion then use the label.
+    question      TEXT
+);
+
+CREATE TABLE social_post_topics (
+    post_id  UUID NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+    topic_id UUID NOT NULL REFERENCES social_topics(id) ON DELETE CASCADE,
+    PRIMARY KEY (post_id, topic_id)
+);
+
+CREATE INDEX social_post_topics_topic_idx ON social_post_topics (topic_id);
+
+-- What the reader model said about a text, keyed by sha256(prompt version +
+-- text). The cache that keeps unchanged posts and feed items from being read
+-- twice. Pruned with the posts' retention, since it quotes their text.
+CREATE TABLE text_readings (
+    text_key TEXT PRIMARY KEY,
+    reading  JSONB NOT NULL,
+    read_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX text_readings_read_idx ON text_readings (read_at);
+
+-- One weekly proposal of a social topic. `metrics` are the deterministic
+-- numbers (social/analytics.py); `momentum` and `evidence` are assessments,
+-- kept apart from them and from each other. Popularity never feeds `evidence`.
+CREATE TABLE social_candidates (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    collection_run_id UUID NOT NULL REFERENCES collection_runs(id) ON DELETE CASCADE,
+    topic_id          UUID NOT NULL REFERENCES social_topics(id) ON DELETE CASCADE,
+    rank              INTEGER NOT NULL,
+    metrics           JSONB NOT NULL,
+    momentum          JSONB NOT NULL,
+    evidence          JSONB,
+    status            TEXT NOT NULL DEFAULT 'proposed'
+        CHECK (status IN ('proposed', 'promoted', 'dismissed')),
+    pipeline_run_id   UUID REFERENCES pipeline_runs(id) ON DELETE SET NULL,
+    decided_by        UUID REFERENCES users(id) ON DELETE SET NULL,
+    decided_at        TIMESTAMPTZ,
+    dismiss_reason    TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT social_candidates_once_per_run UNIQUE (collection_run_id, topic_id),
+    -- The same three guarantees research_candidates and discovery_candidates carry.
+    CONSTRAINT social_candidates_promoted_has_run CHECK (
+        status <> 'promoted' OR pipeline_run_id IS NOT NULL
+    ),
+    CONSTRAINT social_candidates_decided_has_reviewer CHECK (
+        status = 'proposed' OR (decided_by IS NOT NULL AND decided_at IS NOT NULL)
+    ),
+    CONSTRAINT social_candidates_dismissed_has_reason CHECK (
+        status <> 'dismissed' OR dismiss_reason IS NOT NULL
+    )
+);
+
+CREATE INDEX social_candidates_topic_idx ON social_candidates (topic_id, created_at DESC);
+
+-- A product, deduplicated across sources by normalised brand|name.
+-- `status` climbs uncertain -> corroborated (2+ independent sources) ->
+-- confirmed (official page found, or an FDA record), and never falls.
+-- `launch_status` is separate: a mention is not a launch.
+CREATE TABLE products (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    product_key   TEXT NOT NULL UNIQUE,
+    brand         TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    category      TEXT NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'uncertain'
+        CHECK (status IN ('uncertain', 'corroborated', 'confirmed')),
+    launch_status TEXT NOT NULL DEFAULT 'none'
+        CHECK (launch_status IN ('none', 'claimed', 'corroborated', 'confirmed')),
+    official_url  TEXT,
+    fda_reference JSONB,
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- When the product was last looked up for an official page or FDA record.
+    -- Lookups are capped per run, and without this the same few products were
+    -- asked about every week. NULL means never looked up.
+    confirmation_checked_at TIMESTAMPTZ
+);
+
+-- One source naming one product. A mention from a social post cascades away
+-- with the post (retention); feed and news mentions stay.
+CREATE TABLE product_observations (
+    id                BIGSERIAL PRIMARY KEY,
+    product_id        UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    social_post_id    UUID REFERENCES social_posts(id) ON DELETE CASCADE,
+    source_kind       TEXT NOT NULL,
+    source_url        TEXT NOT NULL,
+    publisher         TEXT,
+    published_at      TIMESTAMPTZ,
+    observed_at       TIMESTAMPTZ NOT NULL,
+    mention_kind      TEXT NOT NULL,
+    quote             TEXT NOT NULL,
+    CONSTRAINT product_observations_once_per_source UNIQUE (product_id, source_url)
+);
+
+CREATE INDEX product_observations_product_idx
+    ON product_observations (product_id, observed_at DESC);
+CREATE INDEX product_observations_post_idx ON product_observations (social_post_id)
+    WHERE social_post_id IS NOT NULL;
 
 COMMIT;
 

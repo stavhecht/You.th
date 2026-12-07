@@ -3,20 +3,30 @@
 Schema history and the squash rule. Loaded when you work under this directory; the root
 [CLAUDE.md](../../CLAUDE.md) (commands, invariants, map) still applies.
 
-Files: `0001_initial.sql`, `0002_social_products.sql`, `0003_social_topic_question.sql`,
-`0004_drop_social_post_write_only_columns.sql`, `0005_product_confirmation_checked_at.sql`,
-`0006_drop_collection_write_only_columns.sql`, `0007_article_status_withdrawn.sql`,
-`0008_article_corrections.sql`, `0009_collection_kinds.sql`, `0010_reader_email_verified.sql`,
-`0011_reader_google_sub.sql`. **Next is 0012.** (2026-11-12: a two-step sign-in column was added and withdrawn before the
-branch was ever pushed; both files were deleted and `0011` renumbered to `0010`, with
-`schema_migrations` in the dev and test databases edited to match. Do that only before a
-migration has left your machine; after, write a new migration.)
-**A new enum value needs a file of its own with no `BEGIN`** (0007): Postgres refuses to use
-a value in the transaction that added it, and 0008's CHECK names `withdrawn`. Apply with
+Files: `0001_initial.sql`. **Next is 0002.** (2026-11-12: a two-step sign-in column was
+added and withdrawn before the branch was ever pushed; both files were deleted and the next
+renumbered, with `schema_migrations` in the dev and test databases edited to match. Do that
+only before a migration has left your machine; after, write a new migration.)
+**A new enum value needs a file of its own with no `BEGIN`**: Postgres refuses to use a value
+in the transaction that added it, so anything that names the value (a CHECK, a default) goes
+in the next file. Folded into a `CREATE TYPE` by a squash, the restriction no longer applies. Apply with
 `python -m scripts.migrate` (asyncpg, no psql needed); `--status` shows what is applied. After a
 new migration, also apply it to `youth_test` (see [backend/tests/CLAUDE.md](../tests/CLAUDE.md)).
 
 ## Squash history
+
+0001 was squashed a seventh time on 2026-12-07, folding in 0002-0011: social listening,
+product discovery and the `collection_runs` queue (with 0003-0006's added and dropped columns
+and 0009's two new kinds), article withdrawal and corrections (`withdrawn`, 0007-0008), and
+the reader's `email_verified_at` and `google_sub` (0010-0011). Verified by an exact
+`pg_dump --schema-only` diff, columns, constraint names and enum order included, between a
+database built from 0001-0011 and one built from the new file; the dev and test databases
+already matched the old chain exactly. Their `schema_migrations` were collapsed to the one
+row with the new checksum (`migrate --status`: 0 pending, 1 applied); a backup was taken
+first. Nothing is deployed. **Any other checkout or database that applied 0002-0011** (other
+branches, the `~/Downloads/you.th` copy) now fails `migrate` with "ALREADY APPLIED, but the
+file has changed": rebuild that database, or collapse its `schema_migrations` the same way
+after the same diff.
 
 0001 was squashed a sixth time on 2026-11-03, folding in 0002-0008: editorial subject
 categories, research categories, `article_sources.stance`, the trend search's tables, public

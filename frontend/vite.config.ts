@@ -13,7 +13,7 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: "script",
-      includeAssets: ["icons/apple-touch-icon.png", "icons/favicon-48.png"],
+      includeAssets: ["icons/apple-touch-icon.png", "icons/favicon-48.png", "icons/favicon.svg"],
       manifest: {
         name: "You.th",
         short_name: "You.th",

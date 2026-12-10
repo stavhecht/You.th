@@ -160,7 +160,8 @@ paragraph.
 `injectRegister: "script"` keeps registration in a file, because the production CSP refuses inline
 scripts; the worker precaches only the built js/css/html and **never caches `/api`**
 (`navigateFallbackDenylist`), so the feed, sign-in and the desk are always live; icons are
-`public/icons/`, cut from `public/media/You.th logo.jpeg` with `sips -s format png -z N N`
-(no maskable icon: the wordmark runs past the safe zone). Try it with `npm run build && npx vite
+`public/icons/` (2026-12-10: the wordmark's **"y"**, cut from `public/media/You.th logo.jpeg` by
+flood-filling the glyph and centring it on white; the tab favicon is `favicon-48.png`, and
+`maskable-512.png` has the y inside Android's safe zone). Try it with `npm run build && npx vite
 preview` (the preview proxies `/api` like dev) and the API on :8000. Chrome registers the worker;
 the desktop app's built-in browser pane does not, so check it in real Chrome.

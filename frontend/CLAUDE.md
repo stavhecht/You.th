@@ -161,7 +161,7 @@ paragraph.
 scripts; the worker precaches only the built js/css/html and **never caches `/api`**
 (`navigateFallbackDenylist`), so the feed, sign-in and the desk are always live; icons are
 `public/icons/` (2026-12-10: the wordmark's **"y"**, cut from `public/media/You.th logo.jpeg` by
-flood-filling the glyph and centring it on white; the tab favicon is `favicon-48.png`, and
+flood-filling the glyph; the tab favicon `favicon-48.png` is transparent, and the app icons sit on the light `--ew-bg`, #fffefa, since iOS paints a transparent icon black;
 `maskable-512.png` has the y inside Android's safe zone). Try it with `npm run build && npx vite
 preview` (the preview proxies `/api` like dev) and the API on :8000. Chrome registers the worker;
 the desktop app's built-in browser pane does not, so check it in real Chrome.

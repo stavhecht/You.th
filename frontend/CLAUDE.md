@@ -152,3 +152,15 @@ parsed a sectioned draft, discarded every heading, and the first autosave wrote 
 This is the same failure `BeatAttribute.ts` exists to prevent for `attrs.beat`. The public
 renderer needs a case for it too (`ArticleContent.tsx`), or it falls through and renders as a
 paragraph.
+
+## Installable app (PWA)
+
+**`vite-plugin-pwa` in `vite.config.ts`** (2026-12-10). `npm run build` writes
+`manifest.webmanifest`, `sw.js` and `registerSW.js`; `npm run dev` has no worker. Three rules:
+`injectRegister: "script"` keeps registration in a file, because the production CSP refuses inline
+scripts; the worker precaches only the built js/css/html and **never caches `/api`**
+(`navigateFallbackDenylist`), so the feed, sign-in and the desk are always live; icons are
+`public/icons/`, cut from `public/media/You.th logo.jpeg` with `sips -s format png -z N N`
+(no maskable icon: the wordmark runs past the safe zone). Try it with `npm run build && npx vite
+preview` (the preview proxies `/api` like dev) and the API on :8000. Chrome registers the worker;
+the desktop app's built-in browser pane does not, so check it in real Chrome.

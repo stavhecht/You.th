@@ -1,9 +1,41 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
+import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // Installable app + offline shell. `injectRegister: "script"` registers the
+    // worker from a file, not an inline script, so the production CSP still holds.
+    // The worker precaches only the built js/css/html: /api is never cached
+    // (articles and sign-in must be live), and media stays on the network.
+    VitePWA({
+      registerType: "autoUpdate",
+      injectRegister: "script",
+      includeAssets: ["icons/apple-touch-icon.png"],
+      manifest: {
+        name: "You.th",
+        short_name: "You.th",
+        description:
+          "Health, skincare and training claims read against the studies behind them.",
+        start_url: "/",
+        scope: "/",
+        display: "standalone",
+        background_color: "#fffefa",
+        theme_color: "#fffefa",
+        icons: [
+          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+        ],
+      },
+      workbox: {
+        navigateFallback: "/index.html",
+        // The API (including /api/share previews) and crawler files are the server's, never the shell.
+        navigateFallbackDenylist: [/^\/api\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
+      },
+    }),
+  ],
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },
   },

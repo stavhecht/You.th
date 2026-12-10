@@ -40,6 +40,12 @@ export default defineConfig({
         // The API (including /api/share previews) and crawler files are the server's, never the shell.
         navigateFallbackDenylist: [/^\/api\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
       },
+      // The dev server (:5173) serves the manifest and a worker too, so install can be
+      // tried without a separate build + preview. Its worker caches nothing but the shell page.
+      devOptions: {
+        enabled: true,
+        navigateFallbackAllowlist: [/^(?!\/api\/).*/],
+      },
     }),
   ],
   resolve: {

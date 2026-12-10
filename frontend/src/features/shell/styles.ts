@@ -159,7 +159,7 @@ export const TAB_BAR =
   "sticky bottom-0 z-40 grid grid-cols-4 border-t border-rule-soft bg-ground sm:hidden";
 
 export function tabButton(active: boolean): string {
-  return `min-h-[44px] border-0 border-t-2 bg-transparent px-0 pb-4 pt-3.5 font-ui text-[11px] font-bold uppercase leading-none tracking-[0.11em] transition-colors ${
+  return `flex min-h-[52px] items-center justify-center border-0 border-t-2 bg-transparent px-0 pb-3 pt-2.5 transition-colors ${
     active ? "border-accent text-ink" : "border-transparent text-ink-3"
   }`;
 }

@@ -16,7 +16,6 @@
  * design used, and the same honest half first.
  */
 
-import { Heart } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -24,6 +23,7 @@ import { VERDICT_LABELS } from "@/features/evidence/labels";
 import { subjectLabel } from "@/features/evidence/subject";
 import { useReader } from "@/features/reader/auth";
 import { useSaved } from "@/features/reader/useSaved";
+import { SavedIcon } from "@/features/shell/TabIcons";
 import { useToast } from "@/features/shell/toast";
 import {
   TILE,
@@ -67,7 +67,7 @@ export function ArticleCard({ card }: { card: FeedCard }) {
 
   const saved = isSaved(card.slug);
   const subject = subjectLabel(card.subject);
-  // Bumped on each save so the heart remounts and its pop plays again; zero on
+  // Bumped on each save so the bookmark remounts and its pop plays again; zero on
   // first render, so a tile that is already saved does not animate on load.
   const [pops, setPops] = useState(0);
 
@@ -99,7 +99,7 @@ export function ArticleCard({ card }: { card: FeedCard }) {
           aria-pressed={saved}
           className={tileSaveButton(saved)}
         >
-          <Heart
+          <SavedIcon
             key={pops}
             aria-hidden
             size={16}

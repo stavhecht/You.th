@@ -122,6 +122,11 @@ scoreboard, and offering it as a primary way into the feed invites browsing by s
 than by subject — the framing the content rules exist to avoid. `?verdict=` is still a real
 narrowing and still works from a shared link; the navigation just does not propose it.
 
+**The tab bar is icons only** (2026-12-10): home, categories, saved and profile, drawn in
+`features/shell/TabIcons.tsx` from the owner's comps, stroked in `currentColor` so they follow the
+theme; each tab's name is its `aria-label`. The tile's Save button uses the same `SavedIcon`
+(it was lucide's heart).
+
 **Phones get no header nav** (below `sm`): About and Sign in are hidden there, so the tab
 bar's last tab is **Sign in** for a guest (You when signed in), and search is a 36px button
 that opens across the bar on focus (`SEARCH_FORM`). **The contact page is the general form

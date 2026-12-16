@@ -119,7 +119,10 @@ pinned by that test, and neither module ever enqueues an article. What to know:
   subject-only check refused "Does strength training really build muscle and strength?"
   (the model was never told the rule); told it, the model kept the subject and sometimes
   changed the claim ("Stress for calm" → "Does stress really make you dumber?"), hence the
-  outcome check. 8/10 → 9/10 with a question; the one retry returned the same question.
+  outcome check. 8/10 → 9/10 with a question; the retry rescued one of two refusals. The
+  prompt's examples once carried "really"/"actually" and every question copied the filler;
+  they are plain now, and openings stay mostly "Does", which suits a claim. Readers never see
+  the question: the article writes its own headline.
   **Do not put the outcome in the heading**: tried, Bonsai filled a template ("Does juice
   really improve health?" for "...gut health?"). The real questions are labelled in
   `test_social_sources.py::LABELLED_QUESTIONS`; their post titles are not kept, since YouTube

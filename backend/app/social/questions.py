@@ -17,8 +17,9 @@ strength?" for "Workout for strength" (the model was never told the rule) and,
 once told, passed "Does stress really make you dumber?" for "Stress for calm":
 kept the word, changed the claim. Replayed on that week's ten topics (Bonsai):
 before, 8 of 10 had a question and both misses were false refusals; now 9 of 10,
-in 2 calls. The miss is "Stress for calm", refused twice: the retry returned the
-same "make you dumber" question, so on this sample the retry rescued nothing.
+in 2 calls. The retry rescued "Fitness for motivation" ("build strength" ->
+"build motivation"); "Stress for calm" was refused twice with the same question.
+The examples carry no "really"/"actually": with them, every question had one.
 
 The output models have **no docstrings**: Pydantic would send them to the model
 as part of the grammar.
@@ -67,8 +68,10 @@ foam rolling ..."), and asks about the topic, not a different claim a few titles
 - Published studies could help answer it.
 - Write only what the titles support. If the titles are about unrelated things, \
 write about the most common one.
-Examples of the shape: "Does foam rolling really speed up recovery?" "Do standing \
-desks actually help back pain?" "Is collagen powder worth taking for joints?"
+- Plain words: no filler such as "really", "actually" or "truly". Vary the opening \
+to fit the claim (Does, Can, Is, Are, Will, Should).
+Examples of the shape: "Does foam rolling speed up recovery?" "Can a standing desk \
+ease back pain?" "Is collagen powder worth taking for joints?"
 Answer with one item per topic, using its id."""
 
 

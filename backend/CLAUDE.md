@@ -57,7 +57,7 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   `retrieval/throttle.py` it rejects instead of sleeping — a delay only slows a client that
   chooses to wait, which is the honest user and not the attacker.
 
-- **Four things prune themselves, one does not.** Measured 2026-09-30, the schema was lean —
+- **Five things prune themselves, one does not.** Measured 2026-09-30, the schema was lean —
   almost every column is read — but three tables grew without bound, and the trend search
   (2026-10-12) added a fourth. Now:
   - A succeeded MeSH scan deletes ledger rows older than
@@ -72,6 +72,11 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
     keeps it above the repeat cooloff, the novelty lookback and the trend-status lookback:
     pruning inside them would make a topic look new again. `research_feed_state` holds one row
     per feed and needs no pruning.
+  - The worker's 60-second sweep strips YouTube items (`supporting_sources` entries with
+    `source_name: youtube`) from research runs and their candidates once the run is 28 days old
+    (`research/service.py::prune_youtube_items`, 2026-12-16). Decided candidates included: YouTube's
+    developer policies allow API data 30 days unrefreshed, and the public privacy policy
+    (`docs/privacy.html`) promises this. Before it, decided candidates kept video links forever.
   - Orphaned images do **not** prune themselves. Every Regenerate orphans the old frames, so
     run `scripts.prune_media`. It deletes only what no article column mentions, after a grace
     period.

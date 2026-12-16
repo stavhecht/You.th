@@ -114,6 +114,14 @@ class PipelineWorker:
                     await self._recover_stale_runs()
                 except Exception:
                     logger.exception("could not sweep stale runs; retrying next sweep")
+                # Here, not after a research run: those are weekly or rarer, and
+                # YouTube's 30-day storage limit holds whether or not one runs.
+                try:
+                    stripped = await research_service.prune_youtube_items(get_session_factory())
+                    if stripped:
+                        logger.info("removed YouTube items from %d old research rows", stripped)
+                except Exception:
+                    logger.exception("could not prune YouTube items; retrying next sweep")
 
             available = await self._model_available()
 

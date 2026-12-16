@@ -200,6 +200,76 @@ export function PrivacyRoute() {
         articles and are not sent to any AI model provider.
       </p>
 
+      {/* Same text as docs/privacy.html#youtube, which YouTube's API review reads.
+          Change both together. */}
+      <h2 className={LEGAL_H2} id="youtube">YouTube API Services</h2>
+      <p className={LEGAL_P}>
+        You.th uses YouTube API Services. We use them only to learn which wellness
+        topics people are making and watching videos about, so that our editors can
+        decide which questions to research. We do not ask you to connect a YouTube or
+        Google account for this, and we do not access any private YouTube data.
+      </p>
+      {/* social/youtube.py: snippet (title, description[:1000], channelId,
+          channelTitle, publishedAt) and statistics; NULL when hidden */}
+      <p className={LEGAL_P}>
+        <strong>What we collect.</strong> Through the YouTube Data API we search
+        public videos for wellness words and read their public details: the
+        video&rsquo;s ID and link, title, the first part of its description, the
+        channel&rsquo;s ID and name, when it was published, and its public view, like
+        and comment counts. Where a channel hides a count, we record it as unknown.
+      </p>
+      {/* intel/reader.py::local_call: Ollama or llama-server only, None on the hosted path */}
+      <p className={LEGAL_P}>
+        <strong>How we use it.</strong> We count how many videos and how many
+        different channels discuss a topic, and how quickly their views grow. A
+        language model that runs on our own computer reads the titles and
+        descriptions to name the topic and any product mentioned. YouTube data is not
+        sent to any outside AI provider.
+      </p>
+      {/* no api/public route reads social_* or research_* tables */}
+      <p className={LEGAL_P}>
+        <strong>Who sees it.</strong> Only our editors, inside our private review
+        tool, where the search words, the topics found and the videos behind them are
+        shown as suggestions. We do not republish YouTube videos, titles,
+        descriptions, channel names or counts on You.th, and we do not share YouTube
+        data with anyone. An editor may decide to research a suggested topic; the
+        article is then written from scientific studies, not from the videos.
+      </p>
+      {/* social_track_days 21, social_retention_days 28 (social/store prune);
+          research/service.py::prune_youtube_items, 28 days */}
+      <p className={LEGAL_P}>
+        <strong>How long we keep it.</strong> We refresh a video&rsquo;s details
+        while it is under 21 days old. A video we have not refreshed for 28 days is
+        deleted, together with every count and reading we stored for it, and a video
+        YouTube no longer returns is deleted when we next check it. Our weekly topic
+        search also keeps the links and titles of the videos it found beside each
+        topic; those are removed 28 days after the search. We keep the topic names we
+        found and our own counts for them, which contain no video, title or channel
+        details.
+      </p>
+      <p className={LEGAL_P}>
+        YouTube&rsquo;s use of information is governed by the{" "}
+        <a
+          href="https://policies.google.com/privacy"
+          className="underline"
+          rel="noreferrer"
+          target="_blank"
+        >
+          Google Privacy Policy
+        </a>
+        , and YouTube content by the{" "}
+        <a
+          href="https://www.youtube.com/t/terms"
+          className="underline"
+          rel="noreferrer"
+          target="_blank"
+        >
+          YouTube Terms of Service
+        </a>
+        . Questions or complaints about how we use YouTube data can be sent to{" "}
+        <Fill>privacy contact email</Fill>.
+      </p>
+
       <h2 className={LEGAL_H2}>Who else receives information</h2>
       <ul className={LEGAL_LIST}>
         <li>

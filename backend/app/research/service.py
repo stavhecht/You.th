@@ -16,7 +16,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, delete, exists, func, or_, select, update
+from sqlalchemy import Text, and_, cast, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -594,6 +594,78 @@ async def prune_history(
         int(getattr(observations, "rowcount", 0) or 0),
         int(getattr(topics, "rowcount", 0) or 0),
     )
+
+
+#: YouTube's developer policies let API data be stored 30 days unless refreshed.
+#: The trend search never refreshes what it collected, so a stored video link
+#: goes at 28 days, as social listening's posts do (`social_retention_days`).
+YOUTUBE_RETENTION = timedelta(days=28)
+
+# A cheap prefilter only; `without_youtube_items` decides. jsonb prints ": ".
+_YOUTUBE_MARKER = '%"source_name": "youtube"%'
+
+
+def _is_youtube_item(value: Any) -> bool:
+    return isinstance(value, dict) and value.get("source_name") == "youtube" and "url" in value
+
+
+def without_youtube_items(value: Any) -> Any:
+    """``value`` with every collected YouTube item (a ``SupportingSource``: a
+    dict naming the source and carrying a url) dropped from whatever list holds it.
+
+    Recursive rather than a path, so a new field that stores items is covered
+    too. Counts and scores keyed by source carry no url and stay.
+    """
+    if isinstance(value, list):
+        return [without_youtube_items(item) for item in value if not _is_youtube_item(item)]
+    if isinstance(value, dict):
+        return {key: without_youtube_items(item) for key, item in value.items()}
+    return value
+
+
+async def prune_youtube_items(
+    factory: async_sessionmaker[AsyncSession], retention: timedelta = YOUTUBE_RETENTION
+) -> int:
+    """Strip YouTube video links and titles from runs created before ``retention``
+    and from their candidates, decided ones included. Returns rows rewritten.
+
+    The rows stay: only the items go. ``created_at`` rather than ``finished_at``
+    because a crashed run has none, and the data is never older than its run.
+    """
+    cutoff = datetime.now(UTC) - retention
+    old_runs = select(ResearchRun.id).where(ResearchRun.created_at < cutoff)
+    changed = 0
+    async with factory() as session:
+        runs = await session.execute(
+            select(ResearchRun.id, ResearchRun.summary).where(
+                ResearchRun.created_at < cutoff,
+                cast(ResearchRun.summary, Text).like(_YOUTUBE_MARKER),
+            )
+        )
+        for run_id, summary in runs.all():
+            cleaned = without_youtube_items(summary)
+            if cleaned != summary:
+                await session.execute(
+                    update(ResearchRun).where(ResearchRun.id == run_id).values(summary=cleaned)
+                )
+                changed += 1
+        candidates = await session.execute(
+            select(ResearchCandidate.id, ResearchCandidate.signals).where(
+                ResearchCandidate.research_run_id.in_(old_runs),
+                cast(ResearchCandidate.signals, Text).like(_YOUTUBE_MARKER),
+            )
+        )
+        for candidate_id, signals in candidates.all():
+            cleaned = without_youtube_items(signals)
+            if cleaned != signals:
+                await session.execute(
+                    update(ResearchCandidate)
+                    .where(ResearchCandidate.id == candidate_id)
+                    .values(signals=cleaned)
+                )
+                changed += 1
+        await session.commit()
+    return changed
 
 
 def build_result(run: ResearchRun, candidates: list[ResearchCandidate]) -> TrendSearchResult:

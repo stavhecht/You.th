@@ -133,6 +133,10 @@ DESIGN.md §4b has the design. What to know when editing:
     left out, not fetched around.
   - **The YouTube key goes in `X-Goog-Api-Key`**, never the URL: `logging_setup` masks
     `api_key=` and `token=` but not `key=`. Lifetime views are never momentum.
+    **Its items leave the database 28 days after the run** (`service.py::prune_youtube_items`,
+    run by the worker's sweep, 2026-12-16): YouTube allows API data 30 days unrefreshed, and
+    `docs/privacy.html` says so publicly. A new field that stores collected items is covered
+    as long as each item keeps `source_name` and `url`, since the strip is recursive.
   - **Reddit was removed (2026-10-13)**: its Data API is approval-gated, and access did not
     work for this project. The `TrendSource` protocol is the seam if it is ever re-added.
   - **DuckDuckGo's "No results found." is an empty answer** (`web_search._no_results`): ddgs

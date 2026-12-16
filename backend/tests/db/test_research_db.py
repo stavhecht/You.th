@@ -304,6 +304,80 @@ async def test_undecided_candidates_of_old_runs_are_pruned_and_decisions_kept(
             await db.commit()
 
 
+async def test_youtube_items_leave_old_runs_and_their_candidates_and_nothing_else(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """YouTube's 30-day storage limit: decided candidates keep their rows, not the videos."""
+    from datetime import timedelta
+
+    video = {"source_name": "youtube", "source_type": "video", "url": "https://youtu.be/x"}
+    feed = {"source_name": "rss", "source_type": "feed", "url": "https://example.com/a"}
+    summary = {"trend": {"topics": [{"supporting_sources": [video, feed]}]}}
+    async with factory() as db:
+        old_run, new_run = await _run_row(db), await _run_row(db)
+        await db.execute(
+            sa.update(ResearchRun)
+            .where(ResearchRun.id.in_((old_run, new_run)))
+            .values(summary=summary)
+        )
+        await db.execute(
+            sa.update(ResearchRun)
+            .where(ResearchRun.id == old_run)
+            .values(created_at=datetime.now(UTC) - timedelta(days=40))
+        )
+        old_candidate, new_candidate = str(uuid.uuid4()), str(uuid.uuid4())
+        for candidate_id, run_id in ((old_candidate, old_run), (new_candidate, new_run)):
+            db.add(
+                ResearchCandidate(
+                    id=candidate_id,
+                    research_run_id=run_id,
+                    canonical_topic="Creatine before bed",
+                    queries=["creatine before bed"],
+                    signals={"supporting_sources": [video, feed]},
+                    scores={},
+                    status=ResearchCandidateStatus.SELECTED,
+                )
+            )
+        await db.commit()
+    try:
+        # At least ours: the dev database may hold older runs of its own.
+        assert await service.prune_youtube_items(factory) >= 2
+        async with factory() as db:
+            runs = {
+                str(k): v
+                for k, v in (
+                    await db.execute(
+                        sa.select(ResearchRun.id, ResearchRun.summary).where(
+                            ResearchRun.id.in_((old_run, new_run))
+                        )
+                    )
+                ).all()
+            }
+            signals = {
+                str(k): v
+                for k, v in (
+                    await db.execute(
+                        sa.select(ResearchCandidate.id, ResearchCandidate.signals).where(
+                            ResearchCandidate.id.in_((old_candidate, new_candidate))
+                        )
+                    )
+                ).all()
+            }
+        old = runs[old_run]
+        assert old is not None
+        assert old["trend"]["topics"][0]["supporting_sources"] == [feed]
+        assert runs[new_run] == summary
+        assert signals[old_candidate]["supporting_sources"] == [feed]
+        assert signals[new_candidate]["supporting_sources"] == [video, feed]
+        assert await service.prune_youtube_items(factory) == 0  # idempotent
+    finally:
+        async with factory() as db:
+            await db.execute(
+                sa.delete(ResearchRun).where(ResearchRun.id.in_((old_run, new_run)))
+            )
+            await db.commit()
+
+
 # --- trend search -------------------------------------------------------
 
 

@@ -49,7 +49,7 @@ from app.research.trends.phrases import GENERIC_WORDS
 from app.retrieval.query_builder import QueryStrategy, TemplateQueryStrategy, UnanchoredQuery
 from app.social import analytics
 from app.social.contracts import EvidenceAssessment
-from app.social.questions import QuestionCall, same_question, write_questions
+from app.social.questions import MatchCall, QuestionCall, same_question, write_questions
 from app.social.store import (
     RunReport,
     link,
@@ -165,6 +165,7 @@ async def analyse_week(
     *,
     read_call: ReadCall | None,
     question_call: QuestionCall | None,
+    match_call: MatchCall | None = None,
     evidence: LiteratureCheck | None,
     run_id: str,
     settings: Settings,
@@ -258,7 +259,7 @@ async def analyse_week(
         ),
     )[: settings.social_max_candidates * 2]
     report.sources["questions"] = await write_questions(
-        session, question_call, [topic for topic, _, _ in ranked]
+        session, question_call, [topic for topic, _, _ in ranked], match_call
     )
     kept, duplicates = without_repeated_questions(
         [row[0] for row in ranked], decided=await _decided_topics(session, held)

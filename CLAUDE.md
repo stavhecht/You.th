@@ -80,6 +80,9 @@ python -m evaluation.reader_check        # the social/product reader model on 14
                                          # texts (evaluation/reader_cases.jsonl, not datasets/:
                                          # every .jsonl there must be an article case); one
                                          # batch, ~2 min on llama-server, real model calls
+python -m evaluation.question_check      # the topic-question meaning check on 32 labelled
+                                         # (topic, question) pairs, against the word check it
+                                         # replaced; ~2.5 min, real model calls
 
 # frontend, from frontend/
 npm run dev            # :5173, public site at /, review desk at /review

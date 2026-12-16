@@ -36,7 +36,7 @@ from app.retrieval.retraction_sweep import build_checker, sweep
 from app.social import service
 from app.social.collect import collect_daily
 from app.social.contracts import CollectionKind
-from app.social.questions import build_question_call
+from app.social.questions import build_match_call, build_question_call
 from app.social.store import RunReport
 from app.social.weekly import LiteratureCheck, analyse_week
 from app.social.youtube import YouTubeClient, detect_youtube_quota
@@ -100,6 +100,7 @@ async def execute_collection_run(
                     report,
                     read_call=build_reader_call(settings),
                     question_call=build_question_call(settings),
+                    match_call=build_match_call(settings),
                     evidence=_literature_check(settings, http),
                     run_id=run_id,
                     settings=settings,

@@ -1,0 +1,32 @@
+{"id": "qm_001", "topic": "Workout for strength", "subject": "workout", "outcome": "strength", "question": "Does strength training really build muscle and strength?", "same_claim": true, "source": "real"}
+{"id": "qm_002", "topic": "Workout for strength", "subject": "workout", "outcome": "strength", "question": "Does a workout really build strength?", "same_claim": true, "source": "real"}
+{"id": "qm_003", "topic": "Workout for strength", "subject": "workout", "outcome": "strength", "question": "Does a workout increase strength?", "same_claim": true, "source": "real"}
+{"id": "qm_004", "topic": "Fitness for motivation", "subject": "fitness", "outcome": "motivation", "question": "Does gym motivation actually help you lose fat?", "same_claim": false, "source": "real"}
+{"id": "qm_005", "topic": "Fitness for motivation", "subject": "fitness", "outcome": "motivation", "question": "Does a fitness workout actually build strength?", "same_claim": false, "source": "real"}
+{"id": "qm_006", "topic": "Fitness for motivation", "subject": "fitness", "outcome": "motivation", "question": "Does fitness build strength?", "same_claim": false, "source": "real"}
+{"id": "qm_007", "topic": "Fitness for motivation", "subject": "fitness", "outcome": "motivation", "question": "Does fitness build muscle faster?", "same_claim": false, "source": "real"}
+{"id": "qm_008", "topic": "Fitness for motivation", "subject": "fitness", "outcome": "motivation", "question": "Does fitness build motivation?", "same_claim": true, "source": "real"}
+{"id": "qm_009", "topic": "Fitness for motivation", "subject": "fitness", "outcome": "motivation", "question": "Does fitness actually help with motivation?", "same_claim": true, "source": "real"}
+{"id": "qm_010", "topic": "Stress for calm", "subject": "stress", "outcome": "calm", "question": "Does stress really make you dumber?", "same_claim": false, "source": "real"}
+{"id": "qm_011", "topic": "Stress for calm", "subject": "stress", "outcome": "calm", "question": "Does yoga help release physical stress and calm the mind?", "same_claim": true, "source": "real"}
+{"id": "qm_012", "topic": "Raisins for health", "subject": "raisins", "outcome": "health", "question": "Do raisins really have amazing health benefits?", "same_claim": true, "source": "real"}
+{"id": "qm_013", "topic": "Supplements for sleep", "subject": "supplements", "outcome": "sleep", "question": "Do supplements really help improve sleep quality?", "same_claim": true, "source": "real"}
+{"id": "qm_014", "topic": "Smart ring for tracking", "subject": "smart ring", "outcome": "tracking", "question": "Does a smart ring really track sleep and recovery?", "same_claim": true, "source": "real"}
+{"id": "qm_015", "topic": "Dry fruits for health", "subject": "dry fruits", "outcome": "health", "question": "Do dry fruits really provide many health benefits?", "same_claim": true, "source": "real"}
+{"id": "qm_016", "topic": "Gym motivation", "subject": "gym motivation", "outcome": "", "question": "Does gym motivation actually help you get stronger?", "same_claim": true, "source": "real"}
+{"id": "qm_017", "topic": "Dates for health", "subject": "dates", "outcome": "health", "question": "Do dates really have amazing health benefits?", "same_claim": true, "source": "real"}
+{"id": "qm_018", "topic": "Juice", "subject": "juice", "outcome": "", "question": "Does juice really help with gut health?", "same_claim": true, "source": "real"}
+{"id": "qm_019", "topic": "Music for sleep", "subject": "music", "outcome": "sleep", "question": "Does music help you fall asleep?", "same_claim": true, "source": "real"}
+{"id": "qm_020", "topic": "Meditation for sleep", "subject": "meditation", "outcome": "sleep", "question": "Does meditation help you fall asleep?", "same_claim": true, "source": "real"}
+{"id": "qm_021", "topic": "Relaxing music for sleep", "subject": "relaxing music", "outcome": "sleep", "question": "Does relaxing music help you fall asleep?", "same_claim": true, "source": "real"}
+{"id": "qm_022", "topic": "Stretching for mobility", "subject": "stretching", "outcome": "mobility", "question": "Does stretching improve hip mobility?", "same_claim": true, "source": "real"}
+{"id": "qm_023", "topic": "Exercises for strength", "subject": "exercises", "outcome": "strength", "question": "Do exercises increase strength?", "same_claim": true, "source": "real"}
+{"id": "qm_024", "topic": "Supplements for timing", "subject": "supplements", "outcome": "timing", "question": "Does supplement timing affect absorption?", "same_claim": true, "source": "real"}
+{"id": "qm_025", "topic": "Creatine for strength", "subject": "creatine", "outcome": "strength", "question": "Does creatine increase strength?", "same_claim": true, "source": "real"}
+{"id": "qm_026", "topic": "Juice for gut health", "subject": "juice", "outcome": "gut health", "question": "Does juice help you lose weight?", "same_claim": false, "source": "written"}
+{"id": "qm_027", "topic": "Supplements for sleep", "subject": "supplements", "outcome": "sleep", "question": "Do supplements help build muscle?", "same_claim": false, "source": "written"}
+{"id": "qm_028", "topic": "Creatine for strength", "subject": "creatine", "outcome": "strength", "question": "Does creatine damage the kidneys?", "same_claim": false, "source": "written"}
+{"id": "qm_029", "topic": "Music for sleep", "subject": "music", "outcome": "sleep", "question": "Does music improve focus at work?", "same_claim": false, "source": "written"}
+{"id": "qm_030", "topic": "Smart ring for tracking", "subject": "smart ring", "outcome": "tracking", "question": "Is a smart ring worth the price?", "same_claim": false, "source": "written"}
+{"id": "qm_031", "topic": "Stretching for mobility", "subject": "stretching", "outcome": "mobility", "question": "Does stretching prevent injuries?", "same_claim": false, "source": "written"}
+{"id": "qm_032", "topic": "Meditation for sleep", "subject": "meditation", "outcome": "sleep", "question": "Does meditation lower blood pressure?", "same_claim": false, "source": "written"}

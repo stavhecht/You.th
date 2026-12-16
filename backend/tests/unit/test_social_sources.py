@@ -213,6 +213,94 @@ def test_a_topic_question_is_a_short_yes_no_question_about_its_subject() -> None
     assert not usable_question("Do " + "really " * 20 + "smart rings work?", "smart ring")
 
 
+# Real questions from the 2026-12-16 replay of that week's topics (subject, outcome,
+# question, whether it asks what the topic says), labelled by reading them. The two
+# refusals changed the claim while keeping the subject; the first one is the false
+# refusal the subject-only check made.
+LABELLED_QUESTIONS = [
+    ("workout", "strength", "Does strength training really build muscle and strength?", True),
+    ("workout", "strength", "Does a workout really build strength?", True),
+    ("fitness", "motivation", "Does gym motivation actually help you lose fat?", False),
+    ("fitness", "motivation", "Does a fitness workout actually build strength?", False),
+    ("stress", "calm", "Does stress really make you dumber?", False),
+    ("stress", "calm", "Does yoga help release physical stress and calm the mind?", True),
+    ("raisins", "health", "Do raisins really have amazing health benefits?", True),
+    ("supplements", "sleep", "Do supplements really help improve sleep quality?", True),
+    ("smart ring", "tracking", "Does a smart ring really track sleep and recovery?", True),
+    ("dry fruits", "health", "Do dry fruits really provide many health benefits?", True),
+    ("gym motivation", "", "Does gym motivation actually help you get stronger?", True),
+    ("dates", "health", "Do dates really have amazing health benefits?", True),
+    ("juice", "", "Does juice really help with gut health?", True),
+]
+
+
+@pytest.mark.parametrize(("subject", "outcome", "question", "faithful"), LABELLED_QUESTIONS)
+def test_a_topic_question_names_its_subject_and_outcome(
+    subject: str, outcome: str, question: str, faithful: bool
+) -> None:
+    # The first case reads faithfully but names neither "workout" nor a shared stem:
+    # it is refused, and the retry is what gets the second.
+    expected = faithful and question != LABELLED_QUESTIONS[0][2]
+    assert usable_question(question, subject, outcome) is expected
+
+
+async def test_a_refused_question_is_asked_once_more_with_the_reason() -> None:
+    from app.social.questions import QuestionsOutput, TopicQuestion, write_questions
+
+    topics = [
+        SocialTopic(label="Workout for strength", subject="workout", outcome="strength"),
+        SocialTopic(label="Stress for calm", subject="stress", outcome="calm"),
+    ]
+    prompts: list[str] = []
+    answers = iter(
+        [
+            [(1, "Does strength training really build muscle?"), (2, "Does yoga calm stress?")],
+            [(1, "Does a workout really build strength?")],
+        ]
+    )
+
+    async def call(system: str, user: str) -> QuestionsOutput:
+        prompts.append(user)
+        return QuestionsOutput(
+            items=[TopicQuestion(id=i, question=q) for i, q in next(answers)]
+        )
+
+    class _Session:
+        async def execute(self, _statement: Any) -> Any:
+            return SimpleNamespace(scalars=lambda: ["a post title"])
+
+    log = await write_questions(_Session(), call, topics)  # type: ignore[arg-type]
+    assert [t.question for t in topics] == [
+        "Does a workout really build strength?",
+        "Does yoga calm stress?",
+    ]
+    assert "Workout for strength (subject: workout)" in prompts[0]
+    # The retry carries only the refused topic, and says why.
+    assert "Stress for calm" not in prompts[1]
+    assert 'does not name the subject "workout"' in prompts[1]
+    assert log.calls == 2 and log.items == 2
+
+
+async def test_questions_still_refused_after_the_retry_leave_the_label() -> None:
+    from app.social.questions import QuestionsOutput, TopicQuestion, write_questions
+
+    topic = SocialTopic(label="Stress for calm", subject="stress", outcome="calm")
+    calls = 0
+
+    async def call(system: str, user: str) -> QuestionsOutput:
+        nonlocal calls
+        calls += 1
+        return QuestionsOutput(items=[TopicQuestion(id=1, question="Is stress bad?")])
+
+    class _Session:
+        async def execute(self, _statement: Any) -> Any:
+            return SimpleNamespace(scalars=lambda: [])
+
+    await write_questions(_Session(), call, [topic])  # type: ignore[arg-type]
+    assert topic.question is None
+    assert calls == 2  # one retry, never more
+
+
 class _Counts:
     def __init__(self, name: str, *, down: bool = False) -> None:
         self.name, self.down, self.asked = name, down, []  # type: ignore[var-annotated]

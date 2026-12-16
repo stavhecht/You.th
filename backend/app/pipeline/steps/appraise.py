@@ -127,10 +127,10 @@ def _mentions_outcome(quote: str, claim_outcome: str) -> bool | None:
     if not outcome:
         return None
     quoted = {w for w in _WORD_RE.findall(quote.lower()) if w not in _OUTCOME_FILLER}
-    return any(_same_stem(a, b) for a in outcome for b in quoted)
+    return any(same_stem(a, b) for a in outcome for b in quoted)
 
 
-def _same_stem(a: str, b: str) -> bool:
+def same_stem(a: str, b: str) -> bool:
     if a == b:
         return True
     short, long = sorted((a, b), key=len)

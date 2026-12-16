@@ -6,9 +6,20 @@ apnea". It also searches better: on 2026-11-05 extraction kept that label whole
 as the product, a quoted phrase PubMed will not match, and gave "smart rings"
 for the question.
 
-One call per weekly run, for the proposed topics that have no question yet, so a
-topic is asked about once. A failure costs the question, never the run: the desk
-and a promotion fall back to the label.
+One call per weekly run, for the proposed topics that have no question yet, and
+one more for those whose question was refused, told why. A topic still without
+one is asked again the next week. A failure costs the question, never the run:
+the desk and a promotion fall back to the label.
+
+A question must name the topic's subject **and outcome** (2026-12-16). Checking
+the subject alone refused "Does strength training really build muscle and
+strength?" for "Workout for strength" (the model was never told the rule) and,
+once told, passed "Does stress really make you dumber?" for "Stress for calm":
+kept the word, changed the claim. Replayed on that week's ten topics (Bonsai):
+before, 8 of 10 had a question and both misses were false refusals; now 9 of 10,
+in 2 calls. The retry rescued "Fitness for motivation" ("build strength" ->
+"build motivation"); "Stress for calm" was refused twice with the same question.
+The examples carry no "really"/"actually": with them, every question had one.
 
 The output models have **no docstrings**: Pydantic would send them to the model
 as part of the grammar.
@@ -25,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.domain.models import SocialPost, SocialPostTopic, SocialTopic
 from app.intel.reader import StructuredCall, local_call
+from app.pipeline.steps.appraise import same_stem
 from app.research.normalize import normalize_query, singular
 from app.research.trends.documents import NEAR_DUPLICATE_JACCARD, jaccard
 from app.social.contracts import CollectionError, CollectionStatus, SourceLog
@@ -51,11 +63,15 @@ Rules:
 - A yes/no question an everyday reader would ask, at most 12 words, ending in "?".
 - It names the thing and what it is said to do, as the posts claim it. The generic \
 thing, not one brand.
+- It uses the topic's subject word as written (for subject "foam rolling": "Does \
+foam rolling ..."), and asks about the topic, not a different claim a few titles make.
 - Published studies could help answer it.
 - Write only what the titles support. If the titles are about unrelated things, \
 write about the most common one.
-Examples of the shape: "Does foam rolling really speed up recovery?" "Do standing \
-desks actually help back pain?" "Is collagen powder worth taking for joints?"
+- Plain words: no filler such as "really", "actually" or "truly". Vary the opening \
+to fit the claim (Does, Can, Is, Are, Will, Should).
+Examples of the shape: "Does foam rolling speed up recovery?" "Can a standing desk \
+ease back pain?" "Is collagen powder worth taking for joints?"
 Answer with one item per topic, using its id."""
 
 
@@ -91,15 +107,56 @@ def _content_words(question: str) -> frozenset[str]:
     return frozenset(_words(question)) - _WORDING
 
 
-def usable_question(question: str, subject: str) -> bool:
-    """A short yes/no question about this topic's subject. Pure."""
+def _mentions(words: list[str], phrase: str) -> bool:
+    """A word of ``phrase`` is among ``words``, up to a suffix ("track"/"tracking")."""
+    return any(same_stem(wanted, word) for wanted in _words(phrase) for word in words)
+
+
+def question_problems(question: str, subject: str, outcome: str = "") -> list[str]:
+    """Why ``question`` cannot stand for the topic; empty when it can. Pure. Each
+    reason is worded to be read back to the model on the retry."""
     words = _words(question)
-    return (
-        question.strip().endswith("?")
-        and 3 <= len(words) <= MAX_WORDS
-        and question.split()[0].lower() in _YES_NO_OPENERS
-        and bool(set(words) & set(_words(subject)))
-    )
+    problems = []
+    if not question.strip().endswith("?") or (
+        not question.split() or question.split()[0].lower() not in _YES_NO_OPENERS
+    ):
+        problems.append('it is not a yes/no question ending in "?"')
+    if not 3 <= len(words) <= MAX_WORDS:
+        problems.append(f"it is not 3 to {MAX_WORDS} words long")
+    if not _mentions(words, subject):
+        problems.append(f'it does not name the subject "{subject}"')
+    if outcome.strip() and not _mentions(words, outcome):
+        problems.append(f'it does not name the outcome "{outcome}"')
+    return problems
+
+
+def usable_question(question: str, subject: str, outcome: str = "") -> bool:
+    """A short yes/no question naming this topic's subject and outcome. Pure."""
+    return not question_problems(question, subject, outcome)
+
+
+def _heading(index: int, topic: SocialTopic) -> str:
+    # Subject only: with the outcome beside it too, Bonsai filled a template ("Does
+    # juice really improve health?" where it had written "...gut health?"). The
+    # outcome is still checked, and a refusal's retry note names it.
+    return f"[{index}] {topic.label} (subject: {topic.subject})"
+
+
+def _accept(output: QuestionsOutput, wanted: dict[int, SocialTopic]) -> dict[int, str]:
+    """Set the usable questions; return why each other topic got none, by id."""
+    refused = {index: "no question was written for it" for index in wanted}
+    for item in output.items:
+        topic = wanted.get(item.id)
+        if topic is None or topic.question is not None:
+            continue
+        problems = question_problems(item.question, topic.subject, topic.outcome)
+        if problems:
+            refused[item.id] = f'"{item.question.strip()}" was not used: ' + "; ".join(problems)
+            logger.info("topic question refused for %s: %s", topic.label, refused[item.id])
+        else:
+            topic.question = item.question.strip()
+            refused.pop(item.id)
+    return refused
 
 
 async def write_questions(
@@ -112,7 +169,7 @@ async def write_questions(
     log = SourceLog(CollectionStatus.EMPTY, "not asked: every topic has a question")
     if not wanted:
         return log
-    blocks = []
+    blocks: dict[int, str] = {}
     for index, topic in wanted.items():
         titles = (
             await session.execute(
@@ -124,18 +181,20 @@ async def write_questions(
             )
         ).scalars()
         listed = "\n".join(f"- {title[:110]}" for title in titles)
-        blocks.append(f"[{index}] {topic.label}\n{listed}")
-    try:
-        output = await call(QUESTION_SYSTEM_PROMPT, "\n\n".join(blocks))
-    except Exception as exc:  # the label still works; a model outage costs only this
-        logger.warning("topic questions failed: %s", exc)
-        log.failed(CollectionError(CollectionStatus.ERROR, str(exc)[:300]), "topic questions")
-        return log
-    written = 0
-    for item in output.items:
-        asked = wanted.get(item.id)
-        if asked is not None and usable_question(item.question, asked.subject):
-            asked.question = item.question.strip()
-            written += 1
-    log.ok(written)
+        blocks[index] = f"{_heading(index, topic)}\n{listed}"
+    prompt = "\n\n".join(blocks.values())
+    for attempt in ("topic questions", "topic questions retry"):
+        try:
+            output = await call(QUESTION_SYSTEM_PROMPT, prompt)
+        except Exception as exc:  # the label still works; a model outage costs only this
+            logger.warning("%s failed: %s", attempt, exc)
+            log.failed(CollectionError(CollectionStatus.ERROR, str(exc)[:300]), attempt)
+            return log
+        refused = _accept(output, wanted)
+        log.ok(len(wanted) - len(refused))
+        if not refused:
+            return log
+        # Once more for the refused only, each told why; the label stands in after that.
+        wanted = {index: wanted[index] for index in refused}
+        prompt = "\n\n".join(f"{blocks[index]}\n{refused[index]}" for index in refused)
     return log

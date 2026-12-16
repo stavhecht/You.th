@@ -35,7 +35,6 @@ export const consoleKeys = {
   /** The derived feed tile. Never reused across an edit - see `fetchCardPreview`. */
   card: (id: string) => ["console", "card", id] as const,
   runs: ["console", "runs"] as const,
-  me: ["console", "me"] as const,
   /** Live trend proposals. Invalidated alongside `runs` when one is promoted. */
   candidates: ["console", "candidates"] as const,
   /** The manual scan's state. Polled only while one is running. */

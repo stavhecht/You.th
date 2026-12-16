@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.research.contracts import DEFAULT_TREND_WEIGHTS
 from app.research.trends import scoring
 from app.research.trends.contracts import (
     TREND_SCORING_VERSION,
@@ -26,7 +27,7 @@ from app.research.trends.contracts import (
 )
 
 NOW = datetime(2026, 10, 12, 8, tzinfo=UTC)
-WEIGHTS = dict(scoring.DEFAULT_WEIGHTS)
+WEIGHTS = dict(DEFAULT_TREND_WEIGHTS)
 EVERY_SOURCE = list(scoring.OPTIONAL_SUB_SIGNALS)
 
 

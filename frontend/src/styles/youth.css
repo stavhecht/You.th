@@ -124,13 +124,10 @@
        The verdict label and the headline carry equal weight: the label is small
        and tracked-out caps, the headline is 19px/700. `dominant` read as a
        scoreboard; `quiet` buried the one thing a reader is here for. */
-    --ew-mark: 14px;
     --ew-cv-size: 12px;
     --ew-cv-weight: 600;
     --ew-cv-track: 0.09em;
     --ew-cv-case: uppercase;
-    --ew-ch-size: 19px;
-    --ew-ch-weight: 700;
 
     /* ── Citation chips - the comp's `bracket` setting ──────────────────────
        A bracketed, boxed handle rather than a superscript: superscripts are a
@@ -306,19 +303,14 @@
   .ew-chip::before { content: var(--ew-chip-open); }
   .ew-chip::after { content: var(--ew-chip-close); }
 
-  /* The verdict label and the card headline are a matched pair - their size,
-     weight and case are set together by the prominence tokens, so they move
-     together when the balance is retuned. Splitting them into four utility
-     classes each would let them drift apart. */
+  /* The verdict label's size, weight and case are set together by the
+     prominence tokens, so they move together when the balance is retuned.
+     Four utility classes would let them drift apart. */
   .ew-verdict-label {
     font-size: var(--ew-cv-size);
     font-weight: var(--ew-cv-weight);
     letter-spacing: var(--ew-cv-track);
     text-transform: var(--ew-cv-case);
-  }
-  .ew-card-headline {
-    font-size: var(--ew-ch-size);
-    font-weight: var(--ew-ch-weight);
   }
 
   /* ── The feed tile's scrim ───────────────────────────────────────────────
@@ -354,33 +346,6 @@
       rgb(18 16 15 / 0.25) 55%,
       rgb(18 16 15 / 0) 100%
     );
-  }
-
-  /* ── Reveal-on-scroll ────────────────────────────────────────────────────
-     Tiles fade up as they enter the viewport. The class is the *resting*
-     state; `data-shown` is what animates, so a tile that never intersects
-     (because JavaScript failed, or the observer is unsupported) is still
-     visible - the fallback is "no animation", never "no content".
-
-     Honours `prefers-reduced-motion` by skipping the transform entirely. */
-  .ew-reveal {
-    opacity: 0;
-    transform: translateY(22px);
-    transition:
-      opacity 0.55s ease,
-      transform 0.55s cubic-bezier(0.22, 0.61, 0.36, 1);
-  }
-  .ew-reveal[data-shown="true"] {
-    opacity: 1;
-    transform: none;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .ew-reveal {
-      opacity: 1;
-      transform: none;
-      transition: none;
-    }
   }
 
   /* ── Reviewer-placed media ──────────────────────────────────────────────

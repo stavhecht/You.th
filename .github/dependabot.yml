@@ -1,23 +1,23 @@
-# Weekly pull requests for dependency updates, grouped so a quiet week is one
+# Monthly pull requests for dependency updates, grouped so a quiet month is one
 # PR per ecosystem and not twenty. Security fixes come as their own PRs.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       minor-and-patch:
         update-types: [minor, patch]
     # Frontend majors are migrations (Tailwind 4 rewrites the config, Vite 8,
-    # TypeScript 7), done on purpose by hand, not merged from a weekly PR.
+    # TypeScript 7), done on purpose by hand, not merged from a grouped PR.
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: uv
     directory: /backend
     schedule:
-      interval: weekly
+      interval: monthly
     # Held by the caps in backend/pyproject.toml: neither has a test that makes a
     # real call, so green CI says nothing about them. Lift the cap, then delete these.
     ignore:

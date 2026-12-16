@@ -24,7 +24,7 @@ from app.api.console import auth as console_auth
 from app.api.deps import get_login_throttle, get_reviewer_reset_throttle, get_session
 from app.config import get_settings
 from app.main import create_app
-from app.security.auth import AuthError, decode_token_subject, hash_password
+from app.security.auth import AuthError, decode_reviewer_token, hash_password
 from app.security.login_throttle import InMemoryLoginThrottle
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or get_settings().database_url
@@ -206,4 +206,4 @@ def test_a_token_that_does_not_say_which_surface_it_is_for_is_refused() -> None:
     secret = "a-test-secret-that-is-at-least-32-chars"
     token = jwt.encode({"sub": "someone", "exp": int(time.time()) + 60}, secret, "HS256")
     with pytest.raises(AuthError):
-        decode_token_subject(token, secret)
+        decode_reviewer_token(token, secret)

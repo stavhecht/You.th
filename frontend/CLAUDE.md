@@ -122,6 +122,11 @@ scoreboard, and offering it as a primary way into the feed invites browsing by s
 than by subject — the framing the content rules exist to avoid. `?verdict=` is still a real
 narrowing and still works from a shared link; the navigation just does not propose it.
 
+**The tab bar is icons only** (2026-12-10): home, categories, saved and profile, drawn in
+`features/shell/TabIcons.tsx` from the owner's comps, stroked in `currentColor` so they follow the
+theme; each tab's name is its `aria-label`. The tile's Save button uses the same `SavedIcon`
+(it was lucide's heart).
+
 **Phones get no header nav** (below `sm`): About and Sign in are hidden there, so the tab
 bar's last tab is **Sign in** for a guest (You when signed in), and search is a 36px button
 that opens across the bar on focus (`SEARCH_FORM`). **The contact page is the general form
@@ -152,3 +157,17 @@ parsed a sectioned draft, discarded every heading, and the first autosave wrote 
 This is the same failure `BeatAttribute.ts` exists to prevent for `attrs.beat`. The public
 renderer needs a case for it too (`ArticleContent.tsx`), or it falls through and renders as a
 paragraph.
+
+## Installable app (PWA)
+
+**`vite-plugin-pwa` in `vite.config.ts`** (2026-12-10). `npm run build` writes
+`manifest.webmanifest`, `sw.js` and `registerSW.js`; `npm run dev` (:5173, what `docker compose up`
+runs) also serves the manifest and a dev worker (`devOptions`, written to the git-ignored `dev-dist/`),
+so install is tried on :5173 with no separate preview. Three rules:
+`injectRegister: "script"` keeps registration in a file, because the production CSP refuses inline
+scripts; the worker precaches only the built js/css/html and **never caches `/api`**
+(`navigateFallbackDenylist`), so the feed, sign-in and the desk are always live; icons are
+`public/icons/` (2026-12-10: the wordmark's **"y"**, cut from `docs/brand/You.th logo.jpeg` (moved out of `public/` 2026-12-16, so it is no longer shipped) by
+flood-filling the glyph; the tab favicon is transparent: `favicon.svg` embeds a dark-ink and a light-ink y and switches on `prefers-color-scheme` (the browser's theme, not the site toggle), with `favicon-48.png` for Safari, and the app icons sit on the light `--ew-bg`, #fffefa, since iOS paints a transparent icon black;
+`maskable-512.png` has the y inside Android's safe zone). Chrome registers the worker;
+the desktop app's built-in browser pane does not, so check it in real Chrome.

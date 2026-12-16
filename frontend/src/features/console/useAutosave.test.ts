@@ -38,14 +38,13 @@ describe("useAutosave", () => {
     act(() => result.current.schedule(doc("a")));
     act(() => result.current.schedule(doc("ab")));
     expect(save).not.toHaveBeenCalled();
-    expect(result.current.hasUnsavedChanges).toBe(true);
+    expect(result.current.state).toBe("saving");
 
     await act(async () => vi.advanceTimersByTimeAsync(800));
 
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith("article-1", doc("ab"), null);
     expect(result.current.state).toBe("saved");
-    expect(result.current.hasUnsavedChanges).toBe(false);
   });
 
   it("names the document each save started from", async () => {
@@ -70,7 +69,6 @@ describe("useAutosave", () => {
     act(() => result.current.schedule(doc("kept")));
     await act(async () => vi.advanceTimersByTimeAsync(800));
     expect(result.current.state).toBe("error");
-    expect(result.current.hasUnsavedChanges).toBe(true);
 
     let saved = false;
     await act(async () => {
@@ -136,7 +134,7 @@ describe("useAutosave", () => {
     await act(async () => vi.advanceTimersByTimeAsync(800));
 
     expect(save).not.toHaveBeenCalled();
-    expect(result.current.hasUnsavedChanges).toBe(false);
+    expect(result.current.state).toBe("idle");
 
     act(() => result.current.schedule(doc("typed on v2")));
     await act(async () => vi.advanceTimersByTimeAsync(800));

@@ -86,8 +86,8 @@ docker compose up                # db -> migrate -> api :8000 + worker + web :51
 docker compose run --rm seed --email you@example.com --name "Your Name"
 ```
 
-No `backend/.env` is needed: every setting in `app/config.py` has a working
-local default. Create one (`cp backend/.env.example backend/.env`) when you want
+No `.env` is needed: every setting in `app/config.py` has a working
+local default. Create one (`cp .env.example .env`, at the repo root) when you want
 hosted providers or an image key — compose picks it up if present and ignores it
 if not. Source is mounted read-only over the image, so an edit needs
 `docker compose restart backend`, and only a `pyproject.toml` change needs
@@ -97,7 +97,7 @@ if not. Source is mounted read-only over the image, so an edit needs
 <summary>Or run it on the host, with only Postgres in Docker</summary>
 
 ```bash
-cp backend/.env.example backend/.env    # defaults are local-only; no key needed
+cp .env.example .env                    # repo root; defaults are local-only, no key needed
 docker compose up -d db
 
 # Every model call runs locally by default (LLM_PROVIDER=ollama,
@@ -137,7 +137,7 @@ for a published article — one table with a role column would put a correctly-s
 enum between a self-service signup and the review queue.
 
 Their tokens are signed with the same key and separated by a `typ` claim
-(`reviewer` / `reader`) checked in `decode_token_subject` **before** the account
+(`reviewer` / `reader`) checked in `security/auth.py::_decode` **before** the account
 lookup, so a reader token presented to `/api/console` is rejected as malformed
 rather than merely failing to resolve — the separation survives a future change
 to either query. `lib/api/client.ts` picks which token to send from the request

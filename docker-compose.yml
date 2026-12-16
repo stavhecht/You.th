@@ -170,9 +170,10 @@ services:
   web:
     image: node:22-alpine
     working_dir: /app
-    # `npm ci` wipes node_modules, so only install when the volume is empty.
+    # `npm ci` wipes node_modules, so only install when the lockfile is newer
+    # than the last install: an empty volume, or a dependency someone added.
     command: >
-      sh -c "[ -d node_modules/vite ] || npm ci;
+      sh -c "[ node_modules/.ci-stamp -nt package-lock.json ] || { npm ci && touch node_modules/.ci-stamp; };
              npm run dev -- --host 0.0.0.0"
     environment:
       # Vite proxies /api so the app stays same-origin in dev; the target is the

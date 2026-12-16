@@ -47,7 +47,7 @@ SOURCE_NAMES = (
 )
 #: The trend score's dimensions. ``trends/scoring.py`` validates the weights.
 TREND_DIMENSIONS = ("momentum", "coverage", "audience", "freshness", "editorial_fit")
-_DEFAULT_TREND_WEIGHTS = {
+DEFAULT_TREND_WEIGHTS = {
     "momentum": 30,
     "coverage": 25,
     "audience": 20,
@@ -97,14 +97,8 @@ class ResearchStage(StrEnum):
     DEEP_RESEARCH = "deep_research"
     SELECTING_TOPICS = "selecting_topics"
     BACKFILLING = "backfilling"
-    # before the split (2026-10-12)
-    DISCOVERING_TRENDS = "discovering_trends"
-    EXPANDING_TOPICS = "expanding_topics"
-    BUILDING_CANDIDATES = "building_candidates"
-    CHECKING_NOVELTY = "checking_novelty"
-    RESEARCHING_NEWS = "researching_news"
-    SEARCHING_WEB = "searching_web"
-    SHORTLISTING = "shortlisting"
+    # Runs from before the split (2026-10-12) stored other stage names; the
+    # column is plain text and the desk labels them (ResearchPanel.tsx).
     COMPLETED = "completed"
     FAILED = "failed"
 
@@ -175,7 +169,6 @@ class ResearchConfig(BaseModel):
 
     target_article_count: int
     min_article_count: int
-    max_article_count: int
     max_candidates: int
     trend_window_days: int
     scientific_window_days: int
@@ -189,7 +182,7 @@ class ResearchConfig(BaseModel):
     categories: list[Category]
     authoritative_domains: list[str]
     # trend search
-    weights: dict[str, int] = Field(default_factory=lambda: dict(_DEFAULT_TREND_WEIGHTS))
+    weights: dict[str, int] = Field(default_factory=lambda: dict(DEFAULT_TREND_WEIGHTS))
     enabled_sources: list[str] = Field(default_factory=lambda: list(SOURCE_NAMES))
     max_requests_per_source: int = 40
     enrich_pool_size: int = 15
@@ -212,7 +205,7 @@ class ResearchConfig(BaseModel):
         # A run queued before the split stored the old six float weights; it
         # is scored with today's defaults rather than refusing to load.
         if not isinstance(value, dict) or set(value) != set(TREND_DIMENSIONS):
-            return dict(_DEFAULT_TREND_WEIGHTS)
+            return dict(DEFAULT_TREND_WEIGHTS)
         return value
 
     @classmethod
@@ -233,7 +226,6 @@ class ResearchConfig(BaseModel):
             # minimum with it; asking for 2 and being told "under target" at 3
             # would be nonsense.
             min_article_count=min(low, target),
-            max_article_count=high,
             max_candidates=settings.research_max_candidates,
             trend_window_days=params.trend_window_days or settings.research_trend_window_days,
             scientific_window_days=settings.research_scientific_window_days,

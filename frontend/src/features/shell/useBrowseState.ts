@@ -34,7 +34,6 @@ export interface BrowseState {
   plain: boolean;
   /** Any narrowing at all - drives the "Clear" affordance. */
   filtered: boolean;
-  setVerdict: (verdict: Verdict | null) => void;
   setSubject: (subject: Subject | null) => void;
   setPlain: (plain: boolean) => void;
   clear: () => void;
@@ -76,7 +75,6 @@ export function useBrowseState(): BrowseState {
     subject,
     plain,
     filtered: Boolean(query || verdict || subject),
-    setVerdict: useCallback((value) => patch("verdict", value), [patch]),
     setSubject: useCallback((value) => patch("subject", value), [patch]),
     setPlain: useCallback((value) => patch("plain", value ? "1" : null), [patch]),
     clear: useCallback(

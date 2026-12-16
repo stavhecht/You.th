@@ -11,7 +11,7 @@ Loaded when you work under this directory; the root [CLAUDE.md](../../../CLAUDE.
 answerable for a published article. `readers` are self-service. One table with a role column
 would put a correctly-set enum between a public signup and the review queue; two tables make
 that unrepresentable. The tokens carry a `typ` claim (`reviewer` / `reader`) checked in
-`decode_token_subject` **before** the account lookup, so a reader token presented to the
+`security/auth.py::_decode` (behind `decode_reviewer_token` and `decode_reader_token`) **before** the account lookup, so a reader token presented to the
 console is rejected as malformed rather than merely failing to resolve — the separation
 survives a future change to either query. `lib/api/client.ts` picks which token to send from
 the path, never from the caller.

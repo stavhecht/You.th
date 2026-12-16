@@ -302,16 +302,6 @@ class TemplateQueryStrategy:
         return subject
 
 
-class LLMQueryStrategy:
-    """Model-written queries. Not wired up; kept only to mark the seam."""
-
-    def build(self, claim: str, product: str, ingredients: list[str]) -> list[SearchQuery]:
-        raise NotImplementedError("LLM query generation is deferred; see DESIGN.md §5")
-
-    def broaden(self, claim: str, product: str, ingredients: list[str]) -> list[SearchQuery]:
-        raise NotImplementedError("LLM query generation is deferred; see DESIGN.md §5")
-
-
 def _review_and_general(claim: str, terms: str, min_year: int | None) -> list[SearchQuery]:
     """The two passes every claim gets: reviews only, then everything."""
     return [

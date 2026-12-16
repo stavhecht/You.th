@@ -30,25 +30,19 @@ import {
   MARK_SUPPORTED,
   MARK_WEAK,
   MARK_WEAK_FILL,
-  markBox,
+  MARK_BOX,
 } from "./styles";
 
 interface Props {
   verdict: Verdict;
-  /**
-   * `card` tracks `--ew-mark`, so verdict prominence retunes every feed card
-   * from one token. `sm` and `lg` are fixed: dense console rows and the article
-   * header have their own optical needs.
-   */
-  size?: "sm" | "card" | "lg";
 }
 
 /**
  * Decorative by design: every caller renders the verdict's wording
  * beside this, so announcing the shape would only duplicate the word.
  */
-export function VerdictMark({ verdict, size = "card" }: Props) {
-  const box = markBox(size);
+export function VerdictMark({ verdict }: Props) {
+  const box = MARK_BOX;
 
   switch (verdict) {
     case "supported":

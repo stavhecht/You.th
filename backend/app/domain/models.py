@@ -36,7 +36,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.config import get_settings
 from app.domain.enums import (
@@ -305,8 +305,6 @@ class Article(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
-    sources: Mapped[list[ArticleSource]] = relationship(back_populates="article")
-
     @property
     def display_content(self) -> dict[str, Any]:
         """What the reader sees: the human-approved version when one exists."""
@@ -336,9 +334,6 @@ class ArticleSource(Base):
     #: Which way APPRAISE found this source pointing for this claim. NULL means
     #: not appraised, never ``unclear`` (0001_initial.sql).
     stance: Mapped[Stance | None] = mapped_column(pg_enum(Stance, "source_stance"))
-
-    article: Mapped[Article] = relationship(back_populates="sources")
-    source: Mapped[Source] = relationship()
 
 
 class PipelineRun(Base):

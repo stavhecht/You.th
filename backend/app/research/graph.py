@@ -80,7 +80,10 @@ class ResearchAgent:
     def _build(self) -> Any:
         trend_steps = self._trends.steps()
         evidence_steps = self._evidence.steps() if self._evidence is not None else []
-        graph: StateGraph[GraphState, None, GraphState, GraphState] = StateGraph(GraphState)
+        # Pyrefly does not see a TypedDict class as satisfying LangGraph's
+        # `StateLike` protocols (`__required_keys__` etc.); it is valid at
+        # runtime and under mypy. Same suppression as pipeline/graph.py.
+        graph = StateGraph(GraphState)  # pyrefly: ignore[bad-specialization]
         for name, stage, fn in [*trend_steps, *evidence_steps]:
             graph.add_node(name, node(stage, fn, checkpoint=self._checkpoint, now=self._now))
         graph.set_entry_point(trend_steps[0][0])

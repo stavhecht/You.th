@@ -58,7 +58,7 @@ admitting anyone. Two tables make the mistake unrepresentable: a reader id canno
 `require_reviewer`, because it is not in `users` at all.
 
 The tokens are signed with the same secret and separated by a **`typ` claim** (`reviewer` /
-`reader`), checked in `decode_token_subject` *before* the account lookup. That check is
+`reader`), checked in `security/auth.py::_decode` *before* the account lookup. That check is
 redundant today — the missing `users` row would 401 anyway — and it is there because that
 redundancy is exactly what evaporates the day someone changes either query. One secret to
 rotate, one claim to check, and the two surfaces cannot be conflated by a future edit.
@@ -154,7 +154,7 @@ than by what the evidence says, and a conditional edge sends the run back throug
 Three properties hold it in place. Broadening **must not** relax the subject instead: that is
 precisely the shape `UnanchoredQuery` exists to refuse (§4). It makes **no model call** —
 `broaden` is `_compose` minus its second half, so a wider query cannot introduce a term the
-narrow one was not allowed to use, and `LLMQueryStrategy` remains a seam that raises. And it is
+narrow one was not allowed to use. And it is
 bounded at one extra pass, because each pass spends real budget against NCBI's per-IP ceiling
 that the worker shares.
 

@@ -168,7 +168,7 @@ def create_reader_token(reader_id: str, secret: str, password_hash: str) -> tupl
 
     Same signing key and algorithm as the reviewer token, separated by the
     ``typ`` claim rather than by a second secret. One secret to rotate, and the
-    separation is checked on every decode — see ``decode_token_subject``.
+    separation is checked on every decode — see ``_decode``.
 
     It also carries a fingerprint of the password hash, so a password reset
     signs out every device: see ``_resolve_reader`` in ``api/deps.py``.
@@ -271,30 +271,6 @@ def decode_reader_token(token: str, secret: str) -> tuple[str, str | None]:
     payload = _decode(token, secret, TOKEN_TYPE_READER)
     fingerprint = payload.get("pwd")
     return payload["sub"], fingerprint if isinstance(fingerprint, str) else None
-
-
-def decode_token_subject(
-    token: str, secret: str, *, expect: str = TOKEN_TYPE_REVIEWER
-) -> str:
-    """Verify the signature and return the subject id.
-
-    Deliberately does **not** trust the token's claims beyond identity and
-    audience. The caller re-loads the account to confirm it still exists and is
-    active — a signature-valid token for a deactivated reviewer must not
-    authenticate, and a claims-only check would allow exactly that for the
-    token's full life.
-
-    ``expect`` is the one claim that *is* trusted, because it is not an
-    assertion about the account: it records which endpoint minted the token.
-    A reader token presented to the console fails here rather than a few lines
-    later at the ``users`` lookup, so the two surfaces cannot be conflated by a
-    future change to either query.
-
-    Raises:
-        AuthError: expired, malformed, bad signature, or minted for the other
-            surface.
-    """
-    return str(_decode(token, secret, expect)["sub"])
 
 
 def decode_reviewer_token(token: str, secret: str) -> tuple[str, str]:

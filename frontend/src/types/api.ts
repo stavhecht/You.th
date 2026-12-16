@@ -509,12 +509,6 @@ export interface ContactSubmission {
   note: string;
 }
 
-/**
- * How a pipeline run's topic was chosen. Both are human decisions - this says
- * which surface produced the string, not whether anyone approved it.
- */
-export type RunOrigin = "console" | "discovery";
-
 export type DiscoveryCandidateStatus =
   | "proposed"
   | "promoted"

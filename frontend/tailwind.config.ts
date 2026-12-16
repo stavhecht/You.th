@@ -112,15 +112,11 @@ export default {
       // Nothing under 11px (2026-11-12): the small steps were 10-11.5px, in a
       // serif with a small x-height, for readers who skew older.
       fontSize: {
-        display: ["clamp(40px,5.4vw,66px)", { lineHeight: "1.02", letterSpacing: "-0.03em" }],
         title: ["clamp(32px,4vw,50px)", { lineHeight: "1.04", letterSpacing: "-0.03em" }],
         headline: ["30px", { lineHeight: "1.1", letterSpacing: "-0.02em" }],
         subhead: ["27px", { lineHeight: "1.14", letterSpacing: "-0.025em" }],
-        lede: ["20px", { lineHeight: "1.5" }],
         prose: ["20px", { lineHeight: "1.62" }],
-        standfirst: ["16px", { lineHeight: "1.55" }],
         row: ["16px", { lineHeight: "1.3", letterSpacing: "-0.01em" }],
-        excerpt: ["14px", { lineHeight: "1.55" }],
         field: ["13.5px", { lineHeight: "1.3" }],
         meta: ["13px", { lineHeight: "1.45" }],
         micro: ["12.5px", { lineHeight: "1.4" }],

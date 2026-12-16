@@ -366,7 +366,7 @@ function QueueRow({ item, tab }: { item: QueueItem; tab: ArticleStatus }) {
     <li className={queueRow(subjectBorderLeft(item.subject ?? null))}>
       <Link to={`/review/article/${item.id}`} className={QUEUE_ROW_LINK}>
         <div className={QUEUE_ROW_SIGNALS}>
-          <VerdictMark verdict={item.verdict} size="sm" />
+          <VerdictMark verdict={item.verdict} />
           <span className={QUEUE_VERDICT_WORDING}>{VERDICT_LABELS[item.verdict]}</span>
           <span className={QUEUE_VALIDATION_BADGE}>{item.validationBadge}</span>
           {item.hasWeakEvidence ? (

@@ -17,8 +17,7 @@ called, so their clients and the token accounting remain written-against-documen
 
 Deliberately deferred, per §11 of the brief: full text for paywalled papers, and the AWS
 deployment. (Open-access full text is excerpted for up to six papers per article — §4.) The agentic query-refinement loop shipped 2026-09-07 as a LangGraph cycle around
-RETRIEVE and RANK (§3.2); it is deterministic, so `LLMQueryStrategy` is still a declared seam
-that raises — the template strategy is still what runs.
+RETRIEVE and RANK (§3.2); it is deterministic: the template strategy is what runs, and model-written queries are not built.
 
 ---
 

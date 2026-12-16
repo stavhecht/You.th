@@ -111,22 +111,25 @@ pinned by that test, and neither module ever enqueues an article. What to know:
   the metrics. Promote creates a pipeline run with origin `social`.
 - **A proposed topic is shown and generated as a question** (`social/questions.py`,
   `social_topics.question`, 2026-11-05): one call per weekly run over each new topic's post
-  titles (57 s for 10), kept only if it is a short yes/no question naming the subject **and the
-  outcome** (`question_problems`, same-stem words via `appraise.same_stem`); otherwise NULL and
-  the label stands in, and the topic is asked again next week. **Refused ones are asked once
-  more in the same run, each told why** (2026-12-16), so a run makes 1 or 2 calls. The prompt
-  shows each topic's subject and says to use it. Measured on 2026-12-16's ten topics: the
-  subject-only check refused "Does strength training really build muscle and strength?"
-  (the model was never told the rule); told it, the model kept the subject and sometimes
-  changed the claim ("Stress for calm" → "Does stress really make you dumber?"), hence the
-  outcome check. 8/10 → 9/10 with a question; the retry rescued one of two refusals. The
-  prompt's examples once carried "really"/"actually" and every question copied the filler;
-  they are plain now, and openings stay mostly "Does", which suits a claim. Readers never see
-  the question: the article writes its own headline.
-  **Do not put the outcome in the heading**: tried, Bonsai filled a template ("Does juice
-  really improve health?" for "...gut health?"). The real questions are labelled in
-  `test_social_sources.py::LABELLED_QUESTIONS`; their post titles are not kept, since YouTube
-  data may not be stored past 30 days. Refused questions are logged at INFO. A failure costs the
+  titles (57 s for 10), then **a second call checks each question's meaning** (2026-12-16,
+  `MATCH_SYSTEM_PROMPT`, `meaning_problems`): for every question the model copies the words naming
+  the topic's subject and outcome and says whether it asks the same claim; code confirms the
+  copied words are in the question, and a topic with no outcome needs only its subject (asked
+  anyway, the model compared the effect with nothing and said no). A refused question is logged at
+  INFO, the label stands in, and the topic is asked again next week. **Why not words or
+  embeddings**, measured on 32 labelled pairs (`evaluation/question_cases.jsonl`; run
+  `python -m evaluation.question_check` after any prompt change): a stem match refused 4 of 20
+  good questions ("fall asleep" is not "sleep", "strength training" is not "workout"); embedding
+  similarity overlaps (same claim 0.68-0.87, other claim 0.53-0.74) and let 3 of 12 bad through
+  at the best cut-off chosen after the fact; the meaning check is 31/32, its one miss debatable
+  ("Does yoga help release physical stress and calm the mind?" for "Stress for calm", read as
+  being about yoga). **~85 s per 20 questions on Bonsai**, about 5% of a weekly run. The stem
+  match (`question_problems`) remains as the fallback when the check fails or has no local
+  model; a failed check marks the questions source `ERROR`. A retry of refused questions with
+  the reason was tried and removed: it returned the same question 6 of 7 times. The prompt
+  shows each topic's subject; **do not add the outcome to that heading** (Bonsai filled a
+  template: "Does juice really improve health?" for "...gut health?"), and keep its examples
+  free of "really"/"actually", which every question copied. A failure costs the
   question, never the run. **Promote sends the question to the pipeline, which is why this is
   more than display**: measured once on Bonsai, the label "Smart ring for sleep" came back from
   extraction as `product='Smart ring for sleep'`, a quoted phrase PubMed will not match, while

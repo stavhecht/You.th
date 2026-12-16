@@ -23,7 +23,16 @@ from app.social.contracts import (
     EvidenceAssessment,
     SourceLog,
 )
-from app.social.questions import same_question, usable_question
+from app.social.questions import (
+    MatchItem,
+    MatchOutput,
+    QuestionsOutput,
+    TopicQuestion,
+    meaning_problems,
+    same_question,
+    usable_question,
+    write_questions,
+)
 from app.social.runner import execute_collection_run
 from app.social.weekly import (
     LiteratureCheck,
@@ -238,67 +247,126 @@ LABELLED_QUESTIONS = [
 def test_a_topic_question_names_its_subject_and_outcome(
     subject: str, outcome: str, question: str, faithful: bool
 ) -> None:
-    # The first case reads faithfully but names neither "workout" nor a shared stem:
-    # it is refused, and the retry is what gets the second.
+    # The word check is now only the fallback. The first case reads faithfully but
+    # names neither "workout" nor a shared stem, so it refuses it; the meaning check
+    # (test below, and evaluation/question_check.py with the model) accepts it.
     expected = faithful and question != LABELLED_QUESTIONS[0][2]
     assert usable_question(question, subject, outcome) is expected
 
 
-async def test_a_refused_question_is_asked_once_more_with_the_reason() -> None:
-    from app.social.questions import QuestionsOutput, TopicQuestion, write_questions
+def _match(id: int, subject: str, outcome: str, same: bool) -> MatchItem:
+    return MatchItem(id=id, subject_words=subject, outcome_words=outcome, same_claim=same)
 
-    topics = [
-        SocialTopic(label="Workout for strength", subject="workout", outcome="strength"),
-        SocialTopic(label="Stress for calm", subject="stress", outcome="calm"),
-    ]
-    prompts: list[str] = []
-    answers = iter(
-        [
-            [(1, "Does strength training really build muscle?"), (2, "Does yoga calm stress?")],
-            [(1, "Does a workout really build strength?")],
-        ]
-    )
 
+def test_the_meaning_check_needs_copied_words_and_the_same_claim() -> None:
+    q = "Does music help you fall asleep?"
+    # A synonym the word check refuses: the model's words are in the question.
+    assert meaning_problems(_match(1, "music", "fall asleep", True), q, has_outcome=True) == []
+    # Words not in the question are not a reading of it.
+    assert meaning_problems(_match(1, "music", "sleep quality", True), q, has_outcome=True)
+    assert meaning_problems(_match(1, "none", "fall asleep", True), q, has_outcome=True)
+    # Same subject, different effect.
+    drift = "Does music improve focus at work?"
+    assert meaning_problems(_match(1, "music", "improve focus", False), drift, has_outcome=True)
+    # No answer is no verdict.
+    assert meaning_problems(None, q, has_outcome=True)
+
+
+def test_a_topic_with_no_outcome_needs_only_its_subject() -> None:
+    """Measured: asked anyway, the model compared the effect with nothing and said no."""
+    q = "Does juice help with gut health?"
+    assert meaning_problems(_match(1, "juice", "help with gut health", False), q, False) == []
+    assert meaning_problems(_match(1, "none", "none", False), q, False)
+
+
+class _NoTitles:
+    async def execute(self, _statement: Any) -> Any:
+        return SimpleNamespace(scalars=lambda: [])
+
+
+def _questions(*answers: tuple[int, str]) -> Any:
     async def call(system: str, user: str) -> QuestionsOutput:
-        prompts.append(user)
-        return QuestionsOutput(
-            items=[TopicQuestion(id=i, question=q) for i, q in next(answers)]
+        return QuestionsOutput(items=[TopicQuestion(id=i, question=q) for i, q in answers])
+
+    return call
+
+
+async def test_the_meaning_check_decides_which_questions_stand() -> None:
+    topics = [
+        SocialTopic(label="Music for sleep", subject="music", outcome="sleep"),
+        SocialTopic(label="Stress for calm", subject="stress", outcome="calm"),
+        SocialTopic(label="Juice", subject="juice", outcome=""),
+    ]
+    seen: list[str] = []
+
+    async def match(system: str, user: str) -> MatchOutput:
+        seen.append(user)
+        return MatchOutput(
+            items=[
+                _match(1, "music", "fall asleep", True),
+                _match(2, "stress", "make you dumber", False),
+                _match(3, "juice", "help with gut health", False),
+            ]
         )
 
-    class _Session:
-        async def execute(self, _statement: Any) -> Any:
-            return SimpleNamespace(scalars=lambda: ["a post title"])
-
-    log = await write_questions(_Session(), call, topics)  # type: ignore[arg-type]
+    log = await write_questions(
+        _NoTitles(),  # type: ignore[arg-type]
+        _questions(
+            (1, "Does music help you fall asleep?"),
+            (2, "Does stress make you dumber?"),
+            (3, "Does juice help with gut health?"),
+        ),
+        topics,
+        match,
+    )
     assert [t.question for t in topics] == [
-        "Does a workout really build strength?",
-        "Does yoga calm stress?",
+        "Does music help you fall asleep?",
+        None,
+        "Does juice help with gut health?",
     ]
-    assert "Workout for strength (subject: workout)" in prompts[0]
-    # The retry carries only the refused topic, and says why.
-    assert "Stress for calm" not in prompts[1]
-    assert 'does not name the subject "workout"' in prompts[1]
+    assert "[1] Topic: Music for sleep | Question: Does music help you fall asleep?" in seen[0]
     assert log.calls == 2 and log.items == 2
 
 
-async def test_questions_still_refused_after_the_retry_leave_the_label() -> None:
-    from app.social.questions import QuestionsOutput, TopicQuestion, write_questions
+async def test_a_failed_meaning_check_falls_back_to_the_word_check() -> None:
+    topics = [
+        SocialTopic(label="Music for sleep", subject="music", outcome="sleep"),
+        SocialTopic(label="Workout for strength", subject="workout", outcome="strength"),
+    ]
 
-    topic = SocialTopic(label="Stress for calm", subject="stress", outcome="calm")
+    async def match(system: str, user: str) -> MatchOutput:
+        raise RuntimeError("llama-server went away")
+
+    log = await write_questions(
+        _NoTitles(),  # type: ignore[arg-type]
+        _questions(
+            (1, "Does music help you fall asleep?"), (2, "Does a workout build strength?")
+        ),
+        topics,
+        match,
+    )
+    # The word check: "asleep" is not "sleep", so that one waits for next week.
+    assert [t.question for t in topics] == [None, "Does a workout build strength?"]
+    assert log.status is CollectionStatus.ERROR  # loud: the reviewer cannot see it otherwise
+
+
+async def test_a_question_that_is_not_yes_no_never_reaches_the_meaning_check() -> None:
+    topic = SocialTopic(label="Music for sleep", subject="music", outcome="sleep")
     calls = 0
 
-    async def call(system: str, user: str) -> QuestionsOutput:
+    async def match(system: str, user: str) -> MatchOutput:
         nonlocal calls
         calls += 1
-        return QuestionsOutput(items=[TopicQuestion(id=1, question="Is stress bad?")])
+        raise AssertionError("not asked")
 
-    class _Session:
-        async def execute(self, _statement: Any) -> Any:
-            return SimpleNamespace(scalars=lambda: [])
-
-    await write_questions(_Session(), call, [topic])  # type: ignore[arg-type]
+    await write_questions(
+        _NoTitles(),  # type: ignore[arg-type]
+        _questions((1, "What does music do to sleep?")),
+        [topic],
+        match,
+    )
     assert topic.question is None
-    assert calls == 2  # one retry, never more
+    assert calls == 0
 
 
 class _Counts:

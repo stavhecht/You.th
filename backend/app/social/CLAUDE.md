@@ -111,8 +111,19 @@ pinned by that test, and neither module ever enqueues an article. What to know:
   the metrics. Promote creates a pipeline run with origin `social`.
 - **A proposed topic is shown and generated as a question** (`social/questions.py`,
   `social_topics.question`, 2026-11-05): one call per weekly run over each new topic's post
-  titles (57 s for 10), written once per topic, kept only if it is a short yes/no question naming
-  the subject (`usable_question`); otherwise NULL and the label stands in. A failure costs the
+  titles (57 s for 10), kept only if it is a short yes/no question naming the subject **and the
+  outcome** (`question_problems`, same-stem words via `appraise.same_stem`); otherwise NULL and
+  the label stands in, and the topic is asked again next week. **Refused ones are asked once
+  more in the same run, each told why** (2026-12-16), so a run makes 1 or 2 calls. The prompt
+  shows each topic's subject and says to use it. Measured on 2026-12-16's ten topics: the
+  subject-only check refused "Does strength training really build muscle and strength?"
+  (the model was never told the rule); told it, the model kept the subject and sometimes
+  changed the claim ("Stress for calm" → "Does stress really make you dumber?"), hence the
+  outcome check. 8/10 → 9/10 with a question; the one retry returned the same question.
+  **Do not put the outcome in the heading**: tried, Bonsai filled a template ("Does juice
+  really improve health?" for "...gut health?"). The real questions are labelled in
+  `test_social_sources.py::LABELLED_QUESTIONS`; their post titles are not kept, since YouTube
+  data may not be stored past 30 days. Refused questions are logged at INFO. A failure costs the
   question, never the run. **Promote sends the question to the pipeline, which is why this is
   more than display**: measured once on Bonsai, the label "Smart ring for sleep" came back from
   extraction as `product='Smart ring for sleep'`, a quoted phrase PubMed will not match, while

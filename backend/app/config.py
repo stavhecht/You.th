@@ -31,9 +31,10 @@ CsvList = Annotated[list[str], NoDecode]
 #: kept as strings here so config does not import the research package.
 logger = logging.getLogger(__name__)
 
-#: Signing keys printed in this repo: the code default and the two
-#: ``.env.example`` values. Each passes the length check, so a deployment that
-#: copied one runs on a key anyone with the source can sign reviewer tokens with.
+#: Signing keys printed in this repo: the code default (also in the backend
+#: template removed 2026-12-16) and the ``.env.example`` value. Each passes the
+#: length check, so a deployment that copied one runs on a key anyone with the
+#: source can sign reviewer tokens with.
 _DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-32-chars"
 PUBLIC_JWT_SECRETS = frozenset(
     {_DEV_JWT_SECRET, "change-me-at-least-32-characters-long-please"}

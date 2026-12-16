@@ -16,8 +16,8 @@ schema caps `target_claims` at 6.
 
 `retrieval/query_builder.py` exposes a `QueryStrategy` protocol. The MVP ships
 `TemplateQueryStrategy` (claim + substance → MeSH-aware boolean query) because it is
-deterministic, free, and debuggable. An `LLMQueryStrategy` implementing the same protocol can
-be dropped in without touching the pipeline.
+deterministic, free, and debuggable. A model-written strategy implementing the same protocol
+could be dropped in without touching the pipeline.
 
 `build()` takes `product` and `ingredients` as **separate** arguments rather than one merged
 list, because they are not interchangeable: `ingredients` names the actives and is optional,
@@ -30,7 +30,7 @@ nothing, which reads as `no_evidence` and is the *more* dangerous failure, since
 is publishable.
 
 Raising `UnanchoredQuery` is part of the protocol, not an implementation detail —
-`LLMQueryStrategy` will need the same guarantee.
+any future strategy needs the same guarantee.
 
 ## Call 2 — synthesis (the RAG generation)
 

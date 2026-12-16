@@ -48,7 +48,7 @@ or move to the hosted path, which needs `ANTHROPIC_WORKSPACE_ID` (provider traps
   description, so the API does not enforce them. The suite also pins every `anthropic/` price
   to the published table, so a new row fails until it is checked against the page.
 - **Model calls run locally by default.** `LLM_PROVIDER=ollama` and
-  `EMBEDDING_PROVIDER=ollama` (see [.env.example](../../.env.example)) — free, no key,
+  `EMBEDDING_PROVIDER=ollama` (see [.env.example](../../../.env.example)) — free, no key,
   needs `ollama serve` plus `ollama pull llama3.1:8b mxbai-embed-large`. The hosted clients
   are fully wired and one setting away: `LLM_PROVIDER=anthropic`, `EMBEDDING_PROVIDER=voyage`.
   Providers are selected in [llm/factory.py](factory.py) and

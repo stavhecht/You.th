@@ -34,15 +34,13 @@ export type SaveState = "idle" | "saving" | "saved" | "error" | "conflict";
 
 export interface Autosave {
   state: SaveState;
-  /** True while an edit has not yet been persisted. Gates Approve. */
-  hasUnsavedChanges: boolean;
   schedule: (doc: TipTapDoc) => void;
   /**
    * Persist immediately. Resolves `true` when nothing is left pending.
    *
-   * The boolean exists because `hasUnsavedChanges` is React state: a caller
-   * that awaits `flush()` still holds the value from its own render and cannot
-   * tell whether the save it just awaited actually landed.
+   * The boolean exists because `state` is React state: a caller that awaits
+   * `flush()` still holds the value from its own render and cannot tell
+   * whether the save it just awaited actually landed.
    */
   flush: () => Promise<boolean>;
 }
@@ -55,7 +53,6 @@ export function useAutosave(
   save: typeof saveContent = saveContent,
 ): Autosave {
   const [state, setState] = useState<SaveState>("idle");
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<TipTapDoc | null>(null);
@@ -72,7 +69,6 @@ export function useAutosave(
     conflicted.current = false;
     pending.current = null;
     if (timer.current) clearTimeout(timer.current);
-    setHasUnsavedChanges(false);
     setState("idle");
   }, [loaded]);
 
@@ -94,7 +90,6 @@ export function useAutosave(
       // Only clear the buffer if nothing newer arrived while in flight.
       if (pending.current === doc) {
         pending.current = null;
-        setHasUnsavedChanges(false);
       }
       setState("saved");
       return pending.current === null;
@@ -116,7 +111,6 @@ export function useAutosave(
   const schedule = useCallback(
     (doc: TipTapDoc) => {
       pending.current = doc;
-      setHasUnsavedChanges(true);
       if (conflicted.current) return;
       setState("saving");
       if (timer.current) clearTimeout(timer.current);
@@ -137,5 +131,5 @@ export function useAutosave(
     };
   }, [flush]);
 
-  return { state, hasUnsavedChanges, schedule, flush };
+  return { state, schedule, flush };
 }

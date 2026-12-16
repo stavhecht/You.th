@@ -8,3 +8,7 @@ frontend/dist
 frontend/e2e
 frontend/test-results
 frontend/playwright-report
+frontend/dev-dist
+frontend/*.tsbuildinfo
+# Finder metadata: public/ is copied verbatim into dist/, so Caddy would serve it.
+**/.DS_Store

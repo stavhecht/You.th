@@ -13,23 +13,8 @@
 
 import type { Verdict } from "@/types/api";
 
-type MarkSize = "sm" | "card" | "lg";
-
-/**
- * `card` tracks `--ew-mark`, so verdict prominence across the whole feed
- * retunes from one token. `sm` and `lg` are fixed - dense console rows and the
- * article header have optical needs the feed token cannot serve.
- */
-const MARK_BOX: Record<MarkSize, string> = {
-  sm: "h-[13px] w-[13px] border-2",
-  card: "h-[var(--ew-mark)] w-[var(--ew-mark)] border-2",
-  lg: "h-[26px] w-[26px] border-[3px]",
-};
-
-/** The square itself, at the requested size. Never shrinks in a flex row. */
-export function markBox(size: MarkSize): string {
-  return `${MARK_BOX[size]} flex-none`;
-}
+/** The square itself. Never shrinks in a flex row. */
+export const MARK_BOX = "h-[13px] w-[13px] flex-none border-2";
 
 /** Filled: multiple independent trials point the same way. */
 export const MARK_SUPPORTED = "border-ink bg-ink";
@@ -50,28 +35,9 @@ function verdictInk(verdict: Verdict): string {
   return verdict === "no_evidence" ? "text-ink-3" : "text-ink";
 }
 
-/**
- * At `lg` the wording is display type in its own right; at every other size it
- * rides the shared `.ew-verdict-label` prominence tokens, which keep it matched
- * to the card headline.
- */
-export function verdictWording(verdict: Verdict, size: MarkSize): string {
-  const type =
-    size === "lg"
-      ? "font-heading text-[22px] font-extrabold leading-none tracking-[-0.01em]"
-      : "ew-verdict-label font-body";
-  return `${type} ${verdictInk(verdict)}`;
-}
-
-/**
- * The scope limit on a verdict - "for strength and lean mass". Lighter ink, but
- * the same size as the wording it qualifies, because it is a limit rather than
- * a footnote.
- */
-export function verdictQualifier(size: MarkSize): string {
-  return size === "lg"
-    ? "font-body text-[15px] font-normal leading-tight text-ink-3"
-    : "font-body text-meta font-normal text-ink-3";
+/** Rides the shared `.ew-verdict-label` prominence tokens. */
+export function verdictWording(verdict: Verdict): string {
+  return `ew-verdict-label font-body ${verdictInk(verdict)}`;
 }
 
 export const GRADE_BAR_ROW = "flex items-center gap-2.5";

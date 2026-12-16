@@ -15,6 +15,10 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   back to `ollama`, and `ENABLED_PROVIDERS` quietly dropped OpenAlex. Both paths are listed
   now, both optional. **When a value looks wrong in a container, compare it against the
   file before debugging the code** — and compare it by *hash*, never by printing it.
+- **One template: the repo-root `.env.example`** (2026-12-16; `backend/.env.example` was
+  merged into it and deleted, after the two disagreed — the root one set
+  `EMBEDDING_PROVIDER=voyage` with no key, so the documented `cp .env.example
+  .env.production` failed at startup). A new setting goes there, commented, with its default.
 - **Editing `.env` does nothing until the containers are recreated.** Docker resolves
   `env_file` at container **creation**, so `docker compose restart` re-runs the process with
   the old environment still baked in. After rotating a key this presents as a `401
@@ -140,8 +144,8 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
 
 Full text for paywalled papers, caching full text, the agentic query-refinement loop, and the AWS
 deployment are deferred ([DESIGN.md](../DESIGN.md) §11). Open-access full text is fetched per run for up to six
-papers (see [app/retrieval/CLAUDE.md](app/retrieval/CLAUDE.md)). `LLMQueryStrategy` is a declared seam that raises —
-`TemplateQueryStrategy` is what runs. A `source_passages` table for cached full-text passages
+papers (see [app/retrieval/CLAUDE.md](app/retrieval/CLAUDE.md)). `TemplateQueryStrategy` is the only query strategy
+(model-written queries are not built; the placeholder class was removed 2026-12-16). A `source_passages` table for cached full-text passages
 sits commented in `0001_initial.sql` so the FK direction is already settled.
 
 **What has and has not met a real response** (checked 2026-08-21; keep this honest, it is what

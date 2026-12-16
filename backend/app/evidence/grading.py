@@ -376,14 +376,6 @@ def max_verdict_for_grade(best_grade: StudyType) -> Verdict:
     return VERDICT_CEILING[best_grade]
 
 
-def verdict_exceeds_grade(verdict: Verdict, best_grade: StudyType) -> bool:
-    """True when a verdict claims more confidence than the evidence supports.
-
-    This is the check behind invariant #3. A True here fails the draft.
-    """
-    return VERDICT_STRENGTH[verdict] > VERDICT_STRENGTH[max_verdict_for_grade(best_grade)]
-
-
 def best_grade(study_types: list[StudyType]) -> StudyType:
     """The strongest study type in a set of cited sources.
 

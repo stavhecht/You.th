@@ -22,10 +22,8 @@ import {
   saveArticle,
   unsaveArticle,
 } from "@/lib/api/reader";
-import type { SavedIndex } from "@/types/api";
 
 export interface SavedState {
-  index: SavedIndex;
   isSaved: (slug: string) => boolean;
   /** Which folder a slug is on, or null. Drives the article page's picker. */
   folderOf: (slug: string) => string | null;
@@ -96,5 +94,5 @@ export function useSaved(): SavedState {
     [index, mutation, signedIn],
   );
 
-  return { index, isSaved, folderOf, toggle, pending: mutation.isPending };
+  return { isSaved, folderOf, toggle, pending: mutation.isPending };
 }

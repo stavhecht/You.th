@@ -28,3 +28,6 @@ frontend/blob-report/
 
 # ops/backup.sh output
 /backups
+
+# Personal notebooks, kept local
+backend/notebooks/

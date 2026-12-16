@@ -263,7 +263,7 @@ export function ReviewDetail() {
                   : `Draft · ${article.status.replace(/_/g, " ")}`}
             </span>
             <span aria-hidden className={STATUS_DIVIDER} />
-            <VerdictMark verdict={article.verdict} size="sm" />
+            <VerdictMark verdict={article.verdict} />
             <span className={DRAFT_VERDICT_WORDING}>
               {VERDICT_LABELS[article.verdict]}
             </span>

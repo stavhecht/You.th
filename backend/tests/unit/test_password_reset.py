@@ -19,7 +19,8 @@ from app.security.auth import (
     AuthError,
     create_reader_token,
     create_reset_token,
-    decode_token_subject,
+    decode_reader_token,
+    decode_reviewer_token,
     password_unchanged,
     reset_token_subject,
 )
@@ -41,9 +42,9 @@ def test_the_link_names_its_reader_and_dies_when_the_password_changes() -> None:
 def test_a_reset_link_is_not_a_session_and_a_session_is_not_a_reset_link() -> None:
     token = create_reset_token(READER_ID, "hash", SECRET)
     with pytest.raises(AuthError):
-        decode_token_subject(token, SECRET, expect=TOKEN_TYPE_READER)
+        decode_reader_token(token, SECRET)
     with pytest.raises(AuthError):
-        decode_token_subject(token, SECRET)  # the console's
+        decode_reviewer_token(token, SECRET)  # the console's
     session = jwt.encode(
         {
             "sub": READER_ID,

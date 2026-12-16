@@ -21,7 +21,6 @@ import type {
 } from "@/types/api";
 
 export const readerKeys = {
-  me: ["reader", "me"] as const,
   folders: ["reader", "folders"] as const,
   /** Every save-related query, for a single invalidate after a toggle. */
   saved: ["reader", "saved"] as const,

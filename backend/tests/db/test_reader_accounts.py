@@ -32,13 +32,12 @@ from app.domain.enums import (
     Verdict,
 )
 from app.security.auth import (
-    TOKEN_TYPE_READER,
-    TOKEN_TYPE_REVIEWER,
     AuthenticatedReviewer,
     AuthError,
     create_access_token,
     create_reader_token,
-    decode_token_subject,
+    decode_reader_token,
+    decode_reviewer_token,
     hash_password,
 )
 from app.services.feed import FeedService
@@ -157,10 +156,10 @@ def test_a_reader_token_is_refused_by_the_console_decoder() -> None:
     token, _ = create_reader_token(str(uuid.uuid4()), "a-test-secret", "a-hash")
 
     with pytest.raises(AuthError):
-        decode_token_subject(token, "a-test-secret", expect=TOKEN_TYPE_REVIEWER)
+        decode_reviewer_token(token, "a-test-secret")
 
     # ...and it is a perfectly good token on its own surface.
-    assert decode_token_subject(token, "a-test-secret", expect=TOKEN_TYPE_READER)
+    assert decode_reader_token(token, "a-test-secret")
 
 
 def test_a_reviewer_token_is_refused_by_the_reader_decoder() -> None:
@@ -173,7 +172,7 @@ def test_a_reviewer_token_is_refused_by_the_reader_decoder() -> None:
     token, _ = create_access_token(reviewer, "a-test-secret", "a-password-hash")
 
     with pytest.raises(AuthError):
-        decode_token_subject(token, "a-test-secret", expect=TOKEN_TYPE_READER)
+        decode_reader_token(token, "a-test-secret")
 
 
 # --- accounts --------------------------------------------------------------

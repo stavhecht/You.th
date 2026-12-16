@@ -184,8 +184,8 @@ export function ArticleView() {
         */}
         <div className={ARTICLE_VERDICT_BAR}>
           <GradeBar grade={article.evidenceGrade} />
-          <VerdictMark verdict={article.verdict} size="sm" />
-          <span className={verdictWording(article.verdict, "sm")}>
+          <VerdictMark verdict={article.verdict} />
+          <span className={verdictWording(article.verdict)}>
             {VERDICT_LABELS[article.verdict]}
           </span>
           {article.verdictQualifier ? (

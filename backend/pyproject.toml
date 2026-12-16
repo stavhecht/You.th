@@ -101,8 +101,10 @@ python-interpreter-path = ".venv/bin/python"
 [dependency-groups]
 dev = [
     "mypy>=1.13",
+    "numpy>=2",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
+    "pyyaml>=6",
     "respx>=0.22",
     "ruff>=0.8",
 ]

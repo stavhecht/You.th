@@ -84,10 +84,6 @@ _KIND_WORDS = frozenset(
 )
 
 
-def brand_key(brand: str) -> str:
-    return " ".join(_tokens(brand))
-
-
 def product_key(brand: str, name: str) -> str | None:
     """``oura|ring 4``, or None when the name adds nothing to the brand."""
     brand_words = _tokens(brand)

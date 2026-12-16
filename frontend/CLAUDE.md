@@ -167,7 +167,7 @@ so install is tried on :5173 with no separate preview. Three rules:
 `injectRegister: "script"` keeps registration in a file, because the production CSP refuses inline
 scripts; the worker precaches only the built js/css/html and **never caches `/api`**
 (`navigateFallbackDenylist`), so the feed, sign-in and the desk are always live; icons are
-`public/icons/` (2026-12-10: the wordmark's **"y"**, cut from `public/media/You.th logo.jpeg` by
+`public/icons/` (2026-12-10: the wordmark's **"y"**, cut from `docs/brand/You.th logo.jpeg` (moved out of `public/` 2026-12-16, so it is no longer shipped) by
 flood-filling the glyph; the tab favicon is transparent: `favicon.svg` embeds a dark-ink and a light-ink y and switches on `prefers-color-scheme` (the browser's theme, not the site toggle), with `favicon-48.png` for Safari, and the app icons sit on the light `--ew-bg`, #fffefa, since iOS paints a transparent icon black;
 `maskable-512.png` has the y inside Android's safe zone). Chrome registers the worker;
 the desktop app's built-in browser pane does not, so check it in real Chrome.

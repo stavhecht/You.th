@@ -20,11 +20,12 @@ import pytest
 from app.domain.contracts import ArticleSection, CitationGroup, SynthesisInput
 from app.domain.enums import StudyType, Verdict
 from app.evidence.grading import (
+    VERDICT_STRENGTH,
     best_grade,
     classify_study_type,
     is_weak_evidence,
     max_verdict_for_grade,
-    verdict_exceeds_grade,
+    max_verdict_for_sources,
 )
 from app.evidence.validation import summarise_failures, validate_draft
 from tests.conftest import FakeSession, FakeSource, make_draft
@@ -49,6 +50,11 @@ from tests.conftest import FakeSession, FakeSource, make_draft
 )
 def test_verdict_ceiling_by_grade(grade: StudyType, ceiling: Verdict) -> None:
     assert max_verdict_for_grade(grade) is ceiling
+
+
+def verdict_exceeds_grade(verdict: Verdict, grade: StudyType) -> bool:
+    """The comparison validation.py makes, for one cited source of this grade."""
+    return VERDICT_STRENGTH[verdict] > VERDICT_STRENGTH[max_verdict_for_sources([grade])]
 
 
 def test_supported_verdict_on_in_vitro_evidence_is_rejected() -> None:

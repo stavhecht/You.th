@@ -139,10 +139,6 @@ class QueryCluster:
     def category(self) -> Category:
         return self.representative.category
 
-    @property
-    def strength(self) -> float:
-        return trend_strength(self.representative)
-
 
 def trend_strength(trend: RawTrend) -> float:
     """How strongly Trends reported a query rising, for ordering only.

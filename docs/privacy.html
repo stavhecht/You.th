@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy — You.th</title>
+<meta name="description" content="How You.th handles your information, including data from YouTube API Services.">
+<style>
+  :root { color-scheme: light dark; --ink: #1d1d1b; --muted: #5f5f5a; --line: #d9d6cf; --bg: #faf8f4; --accent: #2f5d50; --fill: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #ecebe6; --muted: #a8a7a0; --line: #3a3a36; --bg: #161615; --accent: #8cc2b0; --fill: #ff8a80; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 24px 72px; }
+  .kicker { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  h1 { font: 600 34px/1.2 Georgia, "Times New Roman", serif; margin: 8px 0 8px; }
+  h2 { font: 600 21px/1.3 Georgia, "Times New Roman", serif; margin: 36px 0 8px; }
+  .updated { color: var(--muted); font-size: 14px; }
+  .draft { border: 1px solid var(--fill); color: var(--fill); padding: 8px 12px; font-size: 14px; }
+  .fill { color: var(--fill); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border-top: 1px solid var(--line); padding: 8px 10px 8px 0; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  li { margin: 6px 0; }
+  a { color: var(--accent); }
+  code { font-size: .92em; }
+</style>
+</head>
+<body>
+<main>
+  <a href="./">← You.th</a>
+  <div class="kicker" style="margin-top:24px">Privacy</div>
+  <h1>How we handle your information</h1>
+  <p class="updated">Last updated: 16 December 2026</p>
+
+  <p class="draft" role="note">Draft. Text in brackets is still to be confirmed by the operator, and this page has not yet been reviewed by a lawyer.</p>
+
+  <h2>Who we are</h2>
+  <p>You.th is run by <span class="fill">[legal name of the operator]</span>, <span class="fill">[legal form and registration number]</span>, of <span class="fill">[postal address]</span>. We decide how the information described here is used (in privacy-law terms, we are its controller and the owner of the database). Write to us about anything on this page at <a href="mailto:stavhecht+youth@gmail.com">stavhecht+youth@gmail.com</a>.</p>
+
+  <h2>You can read everything without an account</h2>
+  <p>The feed and every article are public. You only give us information if you create an account or send us a message. You are not legally required to give us any of it; without it we simply cannot run an account for you or reply to you.</p>
+
+  <h2>What we collect, why, and for how long</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th scope="col">Information</th><th scope="col">Why</th><th scope="col">Legal basis</th><th scope="col">Kept for</th></tr></thead>
+    <tbody>
+      <tr><td>Your email address, first name and password (we store only a one-way hash of the password, never the password itself)</td><td>To create your account and sign you in</td><td>Providing the account you asked for</td><td>Until you delete your account</td></tr>
+      <tr><td>The subjects you pick, your folders and the articles you save</td><td>To put your subjects first in your feed and keep your shelf across devices</td><td>Providing the account you asked for</td><td>Until you remove them or delete your account</td></tr>
+      <tr><td>Whether you asked for the newsletter</td><td>To record your choice. We do not send a newsletter yet; if we start, we will only send it to people who asked</td><td>Your consent, which you can withdraw on your profile at any time</td><td>Until you switch it off or delete your account</td></tr>
+      <tr><td>What you send through “Let us know”: your name, your email, a link if you add one, and your message</td><td>To read your request and reply to it</td><td>Responding to your request; our legitimate interest in running the publication</td><td><span class="fill">[retention period for contact messages]</span></td></tr>
+      <tr><td>Your IP address and the email address used when you sign in, confirm deleting your account, or send a message</td><td>To block password guessing and spam</td><td>Our legitimate interest in keeping accounts secure</td><td>In server memory only, never written to our database; it stops having any effect within about an hour and is lost when the server restarts</td></tr>
+      <tr><td>Server logs: IP address, time, and the address of the page or file requested</td><td>To run the service, fix faults and investigate abuse</td><td>Our legitimate interest in operating a secure service</td><td><span class="fill">[log retention period]</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>What we do not do</h2>
+  <ul>
+    <li>We do not use analytics, advertising or tracking tools, and we set no cookies.</li>
+    <li>We do not show advertising or let anyone else serve content or ads on You.th.</li>
+    <li>We do not sell or rent your information, or share it for advertising.</li>
+    <li>We do not build a profile of you. The only personalisation is putting the subjects you picked first; nothing is hidden from you because of them.</li>
+  </ul>
+
+  <h2>Cookies and browser storage</h2>
+  <p>You.th sets no cookies. We keep two small items in your browser’s local storage instead. Neither is used to track you, and both are needed for something you asked for, so we do not ask for consent to them:</p>
+  <ul>
+    <li><code>youth.reader.token</code> — keeps you signed in for up to 30 days. Removed when you sign out.</li>
+    <li><code>youth.theme</code> — remembers whether you chose the light or dark theme.</li>
+  </ul>
+  <p>If you press play on a YouTube video inside an article, YouTube may then set its own cookies; see below. You can clear local storage at any time in your browser’s settings. This information page itself sets no cookies and stores nothing in your browser.</p>
+
+  <h2>Articles, AI, and your information</h2>
+  <p>Articles are drafted with the help of AI models from published scientific studies, checked automatically against those studies, and then read and approved by a member of our editorial team before they are published. Some illustrations may be generated by an AI image model.</p>
+  <p>Your account details, saved articles and messages are not used to write articles and are not sent to any AI model provider.</p>
+
+  <h2 id="youtube">YouTube API Services</h2>
+  <p>You.th uses YouTube API Services. We use them only to learn which wellness topics people are making and watching videos about, so that our editors can decide which questions to research. We do not ask you to connect a YouTube or Google account for this, and we do not access any private YouTube data.</p>
+  <p><strong>What we collect.</strong> Through the YouTube Data API we search public videos for wellness words and read their public details: the video’s ID and link, title, the first part of its description, the channel’s ID and name, when it was published, and its public view, like and comment counts. Where a channel hides a count, we record it as unknown.</p>
+  <p><strong>How we use it.</strong> We count how many videos and how many different channels discuss a topic, and how quickly their views grow. A language model that runs on our own computer reads the titles and descriptions to name the topic and any product mentioned. YouTube data is not sent to any outside AI provider.</p>
+  <p><strong>Who sees it.</strong> Only our editors, inside our private review tool, where the search words, the topics found and the videos behind them are shown as suggestions. We do not republish YouTube videos, titles, descriptions, channel names or counts on You.th, and we do not share YouTube data with anyone. An editor may decide to research a suggested topic; the article is then written from scientific studies, not from the videos.</p>
+  <p><strong>How long we keep it.</strong> We refresh a video’s details while it is under 21 days old. A video we have not refreshed for 28 days is deleted, together with every count and reading we stored for it, and a video YouTube no longer returns is deleted when we next check it. Our weekly topic search also keeps the links and titles of the videos it found beside each topic; those are removed 28 days after the search. We keep the topic names we found and our own counts for them, which contain no video, title or channel details.</p>
+  <p>YouTube’s use of information is governed by the <a href="http://www.google.com/policies/privacy">Google Privacy Policy</a>, and YouTube content by the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. Questions or complaints about how we use YouTube data can be sent to <a href="mailto:stavhecht+youth@gmail.com">stavhecht+youth@gmail.com</a>.</p>
+
+  <h2>Who else receives information</h2>
+  <ul>
+    <li>Our hosting provider, <span class="fill">[hosting provider and server location]</span>, which stores the database and runs the service on our behalf.</li>
+    <li><strong>Google (Gmail).</strong> A copy of each message you send through “Let us know” is emailed to our editorial team’s Gmail inbox, so that it is read and answered.</li>
+    <li><strong>YouTube (Google).</strong> Some articles include a video chosen by an editor. On those pages your browser loads the video’s still image from Google’s server <code>i.ytimg.com</code>, which receives your IP address. The video player itself, from <code>youtube-nocookie.com</code>, loads only when you press play; from then on <a href="http://www.google.com/policies/privacy">Google’s privacy policy</a> applies.</li>
+    <li><strong>Google sign-in.</strong> If you choose “Sign in with Google”, Google tells us your email address and name, and that it has confirmed the address; we keep those as your account details and nothing else from your Google account. Google’s sign-in button loads from <code>accounts.google.com</code> only while the sign-in window is open, and Google’s privacy policy applies to it. You can remove You.th’s access at any time on your <a href="https://security.google.com/settings/security/permissions">Google account permissions page</a>.</li>
+    <li>Authorities, if the law requires us to disclose information, and only what it requires.</li>
+  </ul>
+
+  <h2>International transfers</h2>
+  <p>We are based in Israel. Your information is stored in <span class="fill">[country or region of the servers]</span>. The European Commission and the United Kingdom recognise Israel as providing an adequate level of data protection. <span class="fill">[Describe any transfer outside Israel or the EEA and its safeguard, or remove this sentence]</span></p>
+
+  <h2>Your rights, and how to use them</h2>
+  <ul>
+    <li><strong>See and download your information.</strong> On your profile in the app, “Download my data” gives you a file with everything your account holds.</li>
+    <li><strong>Correct it.</strong> Change your subjects and newsletter choice on your profile. To change your name or email address, write to us.</li>
+    <li><strong>Delete it.</strong> “Delete my account” on your profile erases your account, folders and saved articles at once. Copies in our backups are removed when those backups expire, within <span class="fill">[backup retention period]</span>. To delete messages you sent us (including the copy in our mailbox), or if you cannot sign in, write to us.</li>
+    <li><strong>Withdraw consent.</strong> Switch the newsletter off on your profile at any time.</li>
+    <li><strong>Object or restrict.</strong> Where we rely on legitimate interests, you can object; write to us.</li>
+    <li><strong>Complain.</strong> You can complain to Israel’s Privacy Protection Authority, and if you are in the EU or UK, to your local data protection authority.</li>
+  </ul>
+  <p>When you write to us we may ask you to confirm you control the email address concerned, so that nobody else can obtain or erase your information. We answer within <span class="fill">[response time, e.g. 30 days]</span>.</p>
+  <p><span class="fill">[EU / UK representative, if one is appointed, or remove]</span></p>
+
+  <h2>Security</h2>
+  <p>Passwords are stored only as Argon2id hashes. Sign-in and the contact form are rate-limited. Only our editorial staff can read contact messages and YouTube data, and they sign in separately from readers. No system is perfectly secure; if a breach affects you, we will tell you and the relevant authorities as the law requires.</p>
+
+  <h2>Children</h2>
+  <p>You.th is written for adults and is not directed at children. Accounts are for people aged <span class="fill">[minimum age]</span> or over.</p>
+
+  <h2>Changes</h2>
+  <p>If we change how we use your information, we will update this page and its date, and tell account holders by <span class="fill">[notice method]</span> before a material change takes effect.</p>
+</main>
+</body>
+</html>

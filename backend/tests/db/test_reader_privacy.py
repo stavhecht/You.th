@@ -25,13 +25,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.api.deps import get_reader_login_throttle, get_session
 from app.config import get_settings
 from app.domain.enums import ContactKind
-from app.domain.models import Reader
+from app.domain.models import ContactRequest, Reader
 from app.main import create_app
 from app.security.auth import create_reader_token
 from app.security.login_throttle import InMemoryLoginThrottle
 from app.services.contact import ContactService
 from app.services.reader import ReaderService
 from scripts.privacy_request import erase, holdings
+from scripts.prune_contacts import delete_before
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or get_settings().database_url
 PASSWORD = "A-sufficiently-long-passw0rd!"
@@ -267,3 +268,31 @@ async def test_api_responses_carry_the_security_headers() -> None:
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+
+
+async def test_prune_contacts_deletes_only_messages_older_than_the_cutoff(
+    session: AsyncSession,
+) -> None:
+    """Dated in 2000, so on the dev database only this test's rows are that old."""
+    from datetime import UTC, datetime
+
+    tag = uuid.uuid4().hex[:8]
+
+    def message(day: datetime) -> ContactRequest:
+        return ContactRequest(
+            kind=ContactKind.OTHER, email=f"old-{tag}@example.com", note=tag, created_at=day
+        )
+
+    session.add_all(
+        [message(datetime(2000, 1, 1, tzinfo=UTC)), message(datetime(2000, 12, 1, tzinfo=UTC))]
+    )
+    await session.flush()
+    cutoff = datetime(2000, 6, 1, tzinfo=UTC)
+
+    assert await delete_before(session, cutoff, apply=False) == 1
+    assert await delete_before(session, cutoff, apply=True) == 1
+    left = await session.scalars(
+        sa.select(ContactRequest.created_at).where(ContactRequest.note == tag)
+    )
+    assert [d.month for d in left] == [12]
+    assert await delete_before(session, cutoff, apply=True) == 0

@@ -270,3 +270,6 @@ tells you which code to trust):
   for that reason; a second replica needs `LoginThrottle` on shared storage first.
 - **Production**: `docker-compose.prod.yml` + `ops/Caddyfile` + `frontend/Dockerfile` (not yet
   run anywhere), `ops/backup.sh`, `.github/workflows/ci.yml` (not yet run on GitHub).
+  Container logs rotate at 3 × 10 MB per service (`x-logging`, 2026-12-20); before that
+  Docker kept them, visitor IPs included, forever. It is a size cap, so the period the
+  privacy page states has to be read off the oldest line, or set in CloudWatch Logs.

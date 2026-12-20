@@ -19,7 +19,21 @@
 # (security/login_throttle.py::LoginThrottle is the seam).
 name: youth-prod
 
+# Docker keeps container logs forever unless told otherwise, and uvicorn's
+# access log records every visitor's IP. Each container keeps at most 3 files
+# of 10 MB; the oldest is deleted when the third fills.
+# shortcut: a size cap, not a time limit, so how many days it holds depends on
+# traffic. The privacy page promises a period: check the oldest line
+# (`docker compose logs --timestamps backend | head -1`) before writing one, or
+# move to CloudWatch Logs, where a log group's retention is set in days.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-backend: &backend
+  logging: *logging
   build:
     context: ./backend
   env_file:
@@ -43,6 +57,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U youth"]
       interval: 5s
       retries: 10
+    logging: *logging
     restart: unless-stopped
 
   # Runs once per `up` and exits; the API and worker wait for it. scripts/ is
@@ -106,6 +121,7 @@ services:
       - caddy_data:/data
     depends_on:
       - backend
+    logging: *logging
     restart: unless-stopped
 
   # One dump a night into ./backups, 14 days kept (ops/backup-loop.sh).
@@ -120,6 +136,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    logging: *logging
     restart: unless-stopped
 
 volumes:

@@ -447,6 +447,16 @@ async def test_topics_resolve_idempotently_and_observations_upsert(
         later = await store.resolve([ref], now=now, exclude_run=nobody)
         assert [o.stories for o in later[key].observations] == [5]
         assert run_id in await store.recent_runs(now - timedelta(days=1), exclude_run=nobody)
+
+        # the dry run's read: stored topics with history; unknown ones absent, unwritten
+        absent = f"{key}-absent"
+        stored = await store.stored([key, absent], exclude_run=nobody)
+        assert list(stored) == [key] and stored[key].id == topic_id
+        assert [o.stories for o in stored[key].observations] == [5]
+        async with factory() as db:
+            assert not (await db.execute(
+                sa.text("SELECT 1 FROM research_topics WHERE topic_key = :k"), {"k": absent}
+            )).first()
     finally:
         async with factory() as db:
             await db.execute(sa.delete(ResearchRun).where(ResearchRun.id == run_id))

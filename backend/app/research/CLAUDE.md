@@ -165,9 +165,42 @@ DESIGN.md §4b has the design. What to know when editing:
   `factory.py::DEV_ONLY_SOURCES`, `build_news_provider`, `build_web_provider`): pytrends and ddgs
   are unofficial scrapers and Google News' feed is non-commercial. With
   `ENVIRONMENT=production` they are reported unavailable, news needs `NEWS_API_KEY` (a paid
-  plan) and web search needs `BRAVE_SEARCH_API_KEY`, or the source is skipped. The two packages
+  plan) or `CURRENTS_API_KEY` (free plan allows commercial use with attribution) and web search
+  needs `BRAVE_SEARCH_API_KEY`, or the source is skipped. The two packages
   are in the `dev` group: the production image leaves them out, and the dev compose builds
   with `UV_SYNC_FLAGS=""` to keep them.
+  **Production's momentum, measured 2026-12-20.** A topic is ranked only with a momentum
+  reading, which comes from `search` (Google Trends), `news_volume` (GDELT), `news_counts`
+  (news API, and RSS since this date), `pageviews` (Wikipedia, since this date), `video`
+  (YouTube) and `history`. Dry `trend_search` runs in production mode (read-only DB role,
+  `--db-history`, `--candidates`), before and after each change:
+  - *As it was*: **0 ranked** (dev ranked 12). Only RSS answered; GDELT failed; news off.
+    Rerun after GDELT rested ~12 min: 2 ranked, both vague. `history` added nothing: no
+    topic matched one stored (latest observation 2026-11-11).
+  - *Step 1, RSS growth and a YouTube budget of 25* (was 10): **13 ranked**, 5 shortlisted.
+    Feeds used to drop the 438 entries older than the window; `metrics.feed_counts` now
+    counts a topic's mentions this window against the one before, over feeds reaching back
+    two windows (12 of 21; NYT Well, Men's Health, Prevention hold under a week). The
+    entries live on the agent, not the checkpointed state: a resumed run reads unknown.
+    RSS measured 15 of 31 scored topics and was the only reading for 9; video growth
+    reached 10 (the old budget ran out mid-enrichment). **Then capped**: one article against
+    none read "emerging" on the desk (Testosterone and fertility, Blinking and eye health),
+    so fewer than `MIN_FEED_MENTIONS` (3) across both windows is no reading. Re-scored
+    offline, that run ranks 11.
+  - *Step 2, Wikipedia pageviews* (`trends/sources/wikipedia.py`; `pageviews` for momentum,
+    `pageview_level` for audience): **13 ranked** in its own run. Re-scoring that run's
+    15 enriched topics offline: 11 pass without Wikipedia, 13 with it (it was the only
+    reading for GLP-1 weight loss risks and Fitness challenges). Most series *fell*
+    against baseline: an honest reading. A topic Wikipedia has **no article** for drops
+    both sub-signals from its `applicable` (`SourceEnrichment.not_applicable`) rather than
+    losing coverage as if the source had failed; correct, but it changed nothing in that
+    run. `pageview_level` lifts high-traffic generic articles a place or two; it buys no
+    count (same ranked set without it), and GLP-1 is the case for keeping it.
+  - **The quality gap is now subjects, not sources.** Step 2's leaders ("back", "drug",
+    "disease") lead with Wikipedia off too: triage marked one-word category subjects
+    specific (`metrics._VAGUE_SUBJECTS` lacks them).
+  Attribute a gain per sub-signal (`--candidates`, offline `score_from_metrics`), never by
+  totals across runs: GDELT and the feeds change hour to hour.
 - **pytrends is archived and its `retries=` option crashes under urllib3 2**
   (`method_whitelist`). It is created with `retries=0`, and `GoogleTrendsProvider` does its own
   pacing (4 s) and 429 backoff (15 s, 45 s). Only that file imports pytrends.

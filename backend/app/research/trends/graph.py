@@ -106,6 +106,8 @@ RESULT_TOPICS = 25
 ENRICH_RESULTS = {"google_news": 100, "news": 100, "web": 20, "youtube": 50}
 #: GDELT's volume series reaches back this far for the baseline.
 VOLUME_LOOKBACK_DAYS = 90
+#: Sub-signals a volume source measures, dropped for a topic it has nothing on.
+_SUB_SIGNALS_OF = {"wikipedia": frozenset({"pageviews", "pageview_level"})}
 _NEWS_LIKE = frozenset({SourceType.NEWS, SourceType.FEED})
 _KIND_VERB = {"article": "written about", "promoted": "promoted", "dismissed": "dismissed"}
 #: Nodes in this fragment, for the graph's recursion limit.
@@ -179,6 +181,9 @@ class TrendSearchNodes:
         self._calls: _Calls | None = None
         self._histories: dict[str, HistoryMetrics] = {}
         self._enrichment: dict[str, dict[str, metrics.SourceEnrichment]] = {}
+        #: Every RSS entry collected, older ones included, for ``metrics.feed_counts``.
+        #: Not on the state: it is checkpointed, and a resumed run reads None, not zero.
+        self._feed_items: list[SourceItem] = []
         self._started: datetime | None = None
 
     def steps(self) -> list[Step]:
@@ -209,6 +214,7 @@ class TrendSearchNodes:
         )
         self._histories = {}
         self._enrichment = {}
+        self._feed_items = []
         enabled = set(config.enabled_sources)
         for name in SOURCE_NAMES:
             if name in self._sources:
@@ -285,6 +291,8 @@ class TrendSearchNodes:
         for source in discovering:
             for batch in results[source.name]:
                 for item in batch.items:
+                    if item.source_name == metrics.FEED_SOURCE:
+                        self._feed_items.append(item)
                     if item.published_at is not None and item.published_at < state.window_start:
                         outside += 1
                         continue
@@ -514,6 +522,17 @@ class TrendSearchNodes:
                     if not self._calls_for().available(source.name):
                         return
                     continue
+                if not series.values:
+                    # No article names the subject: its signals do not apply to this
+                    # topic, so it is neither zero nor marked down as a failure.
+                    self._enrichment[candidate.topic_id][source.name] = (
+                        metrics.SourceEnrichment(
+                            source=source.name,
+                            source_type=source.source_type,
+                            not_applicable=_SUB_SIGNALS_OF.get(source.name, frozenset()),
+                        )
+                    )
+                    continue
                 self._enrichment[candidate.topic_id][source.name] = metrics.SourceEnrichment(
                     source=source.name,
                     source_type=source.source_type,
@@ -577,11 +596,12 @@ class TrendSearchNodes:
             window_start=state.window_start,
             window_end=state.window_end,
             window_days=config.trend_window_days,
-            applicable=self._applicable(),
+            applicable=self._applicable() | self._feed_applicable(state),
             discovery_types=discovery_types,
             news_discovery_sources=news_discovery,
             duplicate_threshold=config.duplicate_threshold,
             generic_keys=frozenset(normalize.query_key(w) for w in phrases.GENERIC_WORDS),
+            feed_items=self._feed_items,
         )
         insufficient = repeats = 0
         for candidate in state.live():
@@ -1000,6 +1020,12 @@ class TrendSearchNodes:
                     trend.growth_percent = scoring.growth_percent(current, previous)
                 candidate.trend = trend
 
+    def _feed_applicable(self, state: ResearchState) -> set[str]:
+        """``news_counts`` when some feed reaches back far enough to compare two windows."""
+        assert state.window_start is not None
+        earliest = state.window_start - timedelta(days=state.config.trend_window_days)
+        return {"news_counts"} if metrics.feeds_reaching(self._feed_items, earliest) else set()
+
     def _applicable(self) -> set[str]:
         """Optional sub-signals this run has a source for."""
         names = set(self._sources)
@@ -1012,6 +1038,8 @@ class TrendSearchNodes:
             found.add("news_counts")
         if "youtube" in names:
             found |= {"video", "video_views"}
+        if "wikipedia" in names:
+            found |= _SUB_SIGNALS_OF["wikipedia"]
         if self._deps.embedder is not None:
             found.add("novelty")
         return found

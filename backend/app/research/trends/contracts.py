@@ -297,6 +297,8 @@ class TopicMetrics(BaseModel):
     # momentum and audience inputs
     search: SearchMetrics | None = None
     news_volume: VolumeWindows | None = None
+    #: Daily Wikipedia views of the subject's article, recent window against its baseline.
+    pageviews: VolumeWindows | None = None
     news_counts: list[WindowCounts] = Field(default_factory=list)
     video: VideoMetrics | None = None
     history: HistoryMetrics | None = None

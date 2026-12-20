@@ -95,7 +95,7 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   it fails the call at once and sends that provider nothing more for the rest of the run.
 - **The trend sources' keys are optional, and each is skipped without one**, with the reason
   in the run's provider status: `BRAVE_SEARCH_API_KEY` (web search through Brave's documented
-  API; ddgs otherwise in development, skipped in production), `YOUTUBE_API_KEY` (~1,010 of the default 10,000 daily quota units a
+  API; ddgs otherwise in development, skipped in production), `YOUTUBE_API_KEY` (~2,525 of the default 10,000 daily quota units a
   run, `YOUTUBE_MAX_SEARCHES_PER_RUN`). Keys travel in
   headers, never in a logged URL. `RESEARCH_ENABLED_SOURCES` lists what a run may use;
   `google_news` is deliberately not in the default (see [app/research/CLAUDE.md](app/research/CLAUDE.md)).
@@ -104,6 +104,13 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   it is unset or out of quota, DuckDuckGo news answers instead, and the candidate's
   `signals.news.source` says which one; in production there is no fallback and news is
   skipped (`research/factory.py::build_news_provider`).
+- **`CURRENTS_API_KEY` is the production news key that costs nothing** (2026-12-20): Currents'
+  free plan allows commercial use with attribution and a link, 250 requests a day, 20 results a
+  page, at most 7 days per search (a longer one is silently clamped, so `CurrentsProvider`
+  searches week by week and treats a full page or a plan notice as truncated). Asked after
+  News API when both are set. A 14-day window not starting at midnight is three spans, so a
+  run can make ~135 requests: a dev run and a production run on one day can spend the quota.
+  Currents is on the privacy and terms pages; keep it there while the key is set.
 - **Testing phase (since 2026-10-01): image generation and News API are switched off in the
   root `.env`, keys kept.** `IMAGE_PROVIDER=none` makes drafts text-only (illustrate cause
   `disabled`; the console's Regenerate answers 503). `NEWS_API_ENABLED=false` makes research

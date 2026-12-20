@@ -39,6 +39,11 @@ from app.research.trends.contracts import (
     WindowCounts,
 )
 
+#: The discovery source whose entries carry the growth reading in ``feed_counts``.
+FEED_SOURCE = "rss"
+#: Feed mentions across both windows below which there is no growth reading: measured
+#: 2026-12-20, one article against none read "emerging" on the desk.
+MIN_FEED_MENTIONS = 3
 #: Fewer earlier windows than this and there is no baseline, only a number.
 MIN_BASELINE_WINDOWS = 2
 _QUESTION_START = re.compile(
@@ -79,6 +84,9 @@ class SourceEnrichment:
     counts: WindowCounts | None = None
     volume: VolumeWindows | None = None
     video: VideoMetrics | None = None
+    #: Sub-signals that do not apply to this topic: Wikipedia has no article for it.
+    #: Not a failure, which would leave them applicable and unmeasured.
+    not_applicable: frozenset[str] = frozenset()
 
 
 # --- relevance, windows, questions ---------------------------------------
@@ -117,6 +125,52 @@ def window_counts(
     recent = sum(1 for item in items if item.published_at and item.published_at >= boundary)
     earlier = sum(1 for item in items if item.published_at and item.published_at < boundary)
     return WindowCounts(source=source, recent=recent, previous=None if truncated else earlier)
+
+
+def feeds_reaching(items: Iterable[SourceItem], since: datetime) -> list[list[SourceItem]]:
+    """Each RSS feed's dated entries, for the feeds whose oldest entry is before ``since``.
+
+    A feed lists its newest entries first and drops the oldest, so one that
+    reaches past ``since`` holds every entry it published after it.
+    """
+    by_feed: dict[str, list[SourceItem]] = {}
+    for item in items:
+        if item.source_name == FEED_SOURCE and item.published_at is not None:
+            by_feed.setdefault(item.seed or "", []).append(item)
+    return [
+        entries
+        for entries in by_feed.values()
+        if min(i.published_at for i in entries if i.published_at) < since
+    ]
+
+
+def feed_counts(
+    items: Iterable[SourceItem], subject: str, window_start: datetime, window_days: int
+) -> WindowCounts | None:
+    """Feed entries mentioning the subject this window and the one before.
+
+    Only feeds that reach back past the earlier window count, and both windows
+    are counted the same way (``mentions_subject``, one per URL), so a quiet
+    week and a feed too short to show one never look alike. ``None`` when no
+    feed reaches back, or the subject has fewer than ``MIN_FEED_MENTIONS`` in
+    the two windows together: one article against none is not a rise.
+    """
+    if not subject.strip():
+        return None
+    earliest = window_start - timedelta(days=window_days)
+    recent: set[str] = set()
+    previous: set[str] = set()
+    for entries in feeds_reaching(items, earliest):
+        for item in entries:
+            when = item.published_at
+            if when is None or when < earliest or not mentions_subject(item, subject):
+                continue
+            (recent if when >= window_start else previous).add(
+                item.canonical_url or item.url or item.title
+            )
+    if len(recent) + len(previous) < MIN_FEED_MENTIONS:
+        return None
+    return WindowCounts(source=FEED_SOURCE, recent=len(recent), previous=len(previous))
 
 
 def volume_windows(series: DailySeries, *, window_days: int, until: datetime) -> VolumeWindows:
@@ -250,6 +304,8 @@ class TopicInputs:
     news_discovery_sources: int
     duplicate_threshold: float
     generic_keys: frozenset[str] = frozenset()
+    #: Every dated RSS entry collected, the earlier window's included (``feed_counts``).
+    feed_items: Sequence[SourceItem] = ()
 
 
 def build_metrics(
@@ -291,6 +347,16 @@ def build_metrics(
     types = {items[i].source_type.value for i in current}
     if search is not None or any(items[i].source_type is SourceType.SEARCH for i in own):
         types.add(SourceType.SEARCH.value)
+    pageviews = next(
+        (
+            r.volume
+            for r in enrichment.values()
+            if r.volume and r.source_type is SourceType.SEARCH
+        ),
+        None,
+    )
+    if pageviews is not None and pageviews.recent > 0:
+        types.add(SourceType.SEARCH.value)
     for result in enrichment.values():
         if result.video and result.video.recent_uploads:
             types.add(SourceType.VIDEO.value)
@@ -315,10 +381,14 @@ def build_metrics(
         for text in texts
     ]
 
+    rss = feed_counts(run.feed_items, subject, run.window_start, run.window_days)
     return TopicMetrics(
         window_days=run.window_days,
         observed_at=run.window_end,
-        applicable=sorted(run.applicable | _history_applicable(history)),
+        applicable=sorted(
+            (run.applicable | _history_applicable(history))
+            - {name for r in enrichment.values() for name in r.not_applicable}
+        ),
         stories=len(reporting_stories),
         independent_publishers=len(publishers),
         syndicated_copies=sum(len(s.item_ids) - 1 for s in reporting_stories.values()),
@@ -326,8 +396,17 @@ def build_metrics(
         source_types_available=sorted(available),
         coverage_measured=coverage_measured,
         search=search,
-        news_volume=next((r.volume for r in enrichment.values() if r.volume), None),
-        news_counts=[r.counts for r in enrichment.values() if r.counts is not None],
+        news_volume=next(
+            (
+                r.volume
+                for r in enrichment.values()
+                if r.volume and r.source_type in REPORTING_TYPES
+            ),
+            None,
+        ),
+        pageviews=pageviews,
+        news_counts=[r.counts for r in enrichment.values() if r.counts is not None]
+        + ([rss] if rss else []),
         video=next((r.video for r in enrichment.values() if r.video), None),
         history=history,
         questions=len(questions_in(asked, headlines)),

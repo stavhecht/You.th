@@ -63,6 +63,8 @@ DIMENSIONS = (MOMENTUM, COVERAGE, AUDIENCE, FRESHNESS, EDITORIAL_FIT)
 GROWTH_PRIOR = 5.0
 #: Median views per day of recent uploads that scores 100 on the log scale.
 FULL_VIDEO_VIEWS_PER_DAY = 50_000.0
+#: Daily Wikipedia views that score 100 for audience (log scale below it).
+FULL_PAGEVIEWS_PER_DAY = 20_000.0
 #: Recent posts' score + comments that scores 100 on the log scale.
 #: Below this similarity to anything already written, a topic is wholly new.
 NOVELTY_FLOOR = 0.5
@@ -136,6 +138,13 @@ def news_volume_growth(m: TopicMetrics) -> float | None:
     return count_growth(v.recent, v.baseline)
 
 
+def pageview_growth(m: TopicMetrics) -> float | None:
+    v = m.pageviews
+    if v is None or v.baseline is None:
+        return None
+    return count_growth(v.recent, v.baseline)
+
+
 def news_count_growth(m: TopicMetrics) -> float | None:
     """Mean growth over the news searches whose earlier window is known."""
     values = [
@@ -185,6 +194,14 @@ def search_level(m: TopicMetrics) -> float | None:
     return clamp(
         50.0 + 25.0 * math.log2((s.current_interest + 0.5) / (s.anchor_interest + 0.5))
     )
+
+
+def pageview_level(m: TopicMetrics) -> float | None:
+    """Mean daily Wikipedia views over the recent window, on a log scale."""
+    v = m.pageviews
+    if v is None or m.window_days <= 0:
+        return None
+    return log_scale(v.recent / m.window_days, FULL_PAGEVIEWS_PER_DAY)
 
 
 def video_views(m: TopicMetrics) -> float | None:
@@ -262,12 +279,14 @@ SUB_SIGNALS: tuple[SubSignal, ...] = (
     SubSignal("search", MOMENTUM, 1.0, search_growth),
     SubSignal("news_volume", MOMENTUM, 1.0, news_volume_growth),
     SubSignal("news_counts", MOMENTUM, 1.0, news_count_growth),
+    SubSignal("pageviews", MOMENTUM, 1.0, pageview_growth),
     SubSignal("video", MOMENTUM, 1.0, video_growth),
     SubSignal("history", MOMENTUM, 1.0, history_growth),
     SubSignal("publishers", COVERAGE, 0.7, publishers, always=True),
     SubSignal("source_types", COVERAGE, 0.3, source_types, always=True),
     SubSignal("search_level", AUDIENCE, 2.0, search_level),
     SubSignal("video_views", AUDIENCE, 1.0, video_views),
+    SubSignal("pageview_level", AUDIENCE, 1.0, pageview_level),
     SubSignal("questions", AUDIENCE, 0.5, questions, always=True),
     SubSignal("recency", FRESHNESS, 1.0, recency, always=True),
     SubSignal("newness", FRESHNESS, 1.0, newness),
@@ -378,6 +397,7 @@ def baselined(metrics: TopicMetrics) -> bool:
                 or (s.current_interest is not None and s.previous_interest is not None)
             ),
             metrics.news_volume is not None and metrics.news_volume.baseline is not None,
+            metrics.pageviews is not None and metrics.pageviews.baseline is not None,
             any(c.previous is not None for c in metrics.news_counts),
             metrics.video is not None and metrics.video.previous_uploads is not None,
             metrics.history is not None and metrics.history.previous_stories is not None,

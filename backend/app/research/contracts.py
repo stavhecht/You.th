@@ -44,6 +44,7 @@ SOURCE_NAMES = (
     "news",
     "web",
     "youtube",
+    "wikipedia",
 )
 #: The trend score's dimensions. ``trends/scoring.py`` validates the weights.
 TREND_DIMENSIONS = ("momentum", "coverage", "audience", "freshness", "editorial_fit")
@@ -194,7 +195,7 @@ class ResearchConfig(BaseModel):
     max_per_category: int = 2
     repeat_cooloff_days: int = 28
     expand_top: int = 0
-    youtube_max_searches: int = 10
+    youtube_max_searches: int = 25
     collect_deadline_seconds: float = 300.0
     enrich_deadline_seconds: float = 240.0
     queries: list[str] = Field(default_factory=list)

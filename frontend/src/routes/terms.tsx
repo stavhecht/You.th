@@ -124,6 +124,66 @@ export function TermsRoute() {
         provided by others under their own terms, and we are not responsible for
         them.
       </p>
+      {/* YouTube API Services Developer Policies III.A.1: the embedded player is an
+          API Service, so the terms must link YouTube's and bind the viewer to them. */}
+      <p className={LEGAL_P}>
+        Videos in articles are played with YouTube&rsquo;s embedded player, part of
+        YouTube API Services. By playing one, you agree to be bound by the{" "}
+        <a
+          href="https://www.youtube.com/t/terms"
+          className="underline"
+          rel="noreferrer"
+          target="_blank"
+        >
+          YouTube Terms of Service
+        </a>
+        .
+      </p>
+
+      <h2 className={LEGAL_H2}>Sources we use</h2>
+      <p className={LEGAL_P}>
+        We find and check studies with public research databases, and learn which
+        topics people are talking about from public sources. We are grateful to them,
+        and we are not affiliated with, or endorsed by, any of them.
+      </p>
+      <ul className={LEGAL_LIST}>
+        {/* retrieval/providers: PubMed E-utilities; NLM's requested statement */}
+        <li>
+          <strong>PubMed.</strong> This product uses publicly available data from the
+          U.S. National Library of Medicine (NLM), National Institutes of Health,
+          Department of Health and Human Services; NLM is not responsible for the
+          product and does not endorse or recommend this or any other product.
+        </li>
+        {/* retrieval/providers: Europe PMC search and open-access full text */}
+        <li>
+          <strong>Europe PMC</strong>, for finding studies and reading open-access
+          papers.
+        </li>
+        {/* retrieval/providers: OpenAlex (CC0; credit is courtesy) */}
+        <li>
+          <strong>OpenAlex</strong>, an open catalogue of scholarly works.
+        </li>
+        {/* products/: openFDA 510(k) lookups; editorial desk only */}
+        <li>
+          <strong>openFDA.</strong> Our editors use the U.S. Food and Drug
+          Administration&rsquo;s openFDA to check whether a device has been cleared.
+          FDA does not endorse You.th, and openFDA should not be relied on to make
+          decisions about medical care.
+        </li>
+        {/* research/trends/sources: GDELT, YouTube Data API */}
+        <li>
+          <strong>The GDELT Project</strong> and <strong>YouTube API Services</strong>,
+          to see which wellness topics are in the news and in public videos. See the{" "}
+          <Link to="/privacy#youtube" className="underline">
+            privacy policy
+          </Link>{" "}
+          for how we handle YouTube data.
+        </li>
+      </ul>
+      <p className={LEGAL_P}>
+        Google, YouTube, the National Library of Medicine and the FDA are named here
+        only to credit them as sources.
+      </p>
 
       <h2 className={LEGAL_H2}>Liability</h2>
       <p className={LEGAL_P}>

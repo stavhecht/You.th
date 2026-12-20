@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from app.api.public.schemas import FeedCardOut
-from app.api.schemas_base import CamelModel
+from app.api.schemas_base import CamelModel, EmailAddress
 from app.domain.enums import (
     ArticleStatus,
     ContactKind,
@@ -41,18 +41,18 @@ from app.research.contracts import (
 
 
 class LoginRequest(CamelModel):
-    email: str
-    password: str
+    email: EmailAddress
+    password: str = Field(min_length=1, max_length=200)
 
 
 class ChangePasswordRequest(CamelModel):
-    current_password: str = Field(max_length=200)
+    current_password: str = Field(min_length=1, max_length=200)
     #: Twelve, the floor ``scripts/seed_admin.py`` sets for the same accounts.
     new_password: str = Field(min_length=12, max_length=200)
 
 
 class ReviewerForgotRequest(CamelModel):
-    email: str = Field(max_length=254)
+    email: EmailAddress
 
 
 class ReviewerResetRequest(CamelModel):
@@ -384,8 +384,12 @@ class IllustrationOut(CamelModel):
 
 
 class CreateRunRequest(CamelModel):
-    topic: str = Field(min_length=1, description="e.g. 'ashwagandha for stress'")
-    blurb: str | None = Field(default=None, description="Optional marketing copy")
+    topic: str = Field(
+        min_length=1, max_length=300, description="e.g. 'ashwagandha for stress'"
+    )
+    blurb: str | None = Field(
+        default=None, max_length=4000, description="Optional marketing copy"
+    )
 
 
 class StageRunOut(CamelModel):

@@ -262,15 +262,17 @@ def password_unchanged(fingerprint: str, password_hash: str) -> bool:
     return hmac.compare_digest(fingerprint, _password_fingerprint(password_hash))
 
 
-def decode_reader_token(token: str, secret: str) -> tuple[str, str | None]:
+def decode_reader_token(token: str, secret: str) -> tuple[str, str]:
     """(reader id, password fingerprint) from a reader session token.
 
-    shortcut: tokens issued before 2026-11-10 carry no fingerprint and give None;
-    they all expire by 2026-12-10, after which None can be refused.
+    A token without a fingerprint is refused so a password reset always
+    invalidates every existing session.
     """
     payload = _decode(token, secret, TOKEN_TYPE_READER)
     fingerprint = payload.get("pwd")
-    return payload["sub"], fingerprint if isinstance(fingerprint, str) else None
+    if not isinstance(fingerprint, str):
+        raise AuthError("invalid token")
+    return payload["sub"], fingerprint
 
 
 def decode_reviewer_token(token: str, secret: str) -> tuple[str, str]:

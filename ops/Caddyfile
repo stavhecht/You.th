@@ -10,6 +10,7 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
 		# No inline scripts, and no third-party script but Google's sign-in
 		# button (accounts.google.com/gsi/, the four sources Google documents for
 		# it; it loads only when GOOGLE_CLIENT_ID is set and the popup opens).
@@ -31,6 +32,14 @@
 	handle @preview {
 		uri replace /a/ /api/share/ 1
 		reverse_proxy backend:8000
+	}
+
+	# The automation endpoints (n8n's) stay off the public internet. Production
+	# has no n8n: the weekly research run is queued by a scheduled task running
+	# `python -m app.research.enqueue` in the backend image (AWS EventBridge
+	# Scheduler), which writes the queue row directly and needs no HTTP.
+	handle /api/automation/* {
+		respond "Not Found" 404
 	}
 
 	handle /api/* {

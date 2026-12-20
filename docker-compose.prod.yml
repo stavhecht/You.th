@@ -43,6 +43,8 @@ x-backend: &backend
     ENVIRONMENT: production
     DATABASE_URL: postgresql+asyncpg://youth:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/youth
   restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
 
 services:
   db:
@@ -77,6 +79,9 @@ services:
     # Only `web` can reach this port (nothing is published), so trusting its
     # X-Forwarded-For is safe, and it is what makes the rate limits count the
     # visitor instead of the proxy.
+    read_only: true
+    tmpfs:
+      - /tmp
     command:
       - uvicorn
       - app.main:app
@@ -102,6 +107,9 @@ services:
   worker:
     <<: *backend
     command: ["python", "-m", "app.pipeline.runner"]
+    read_only: true
+    tmpfs:
+      - /tmp
     # A synthesis call can run for minutes; give an in-flight run time to end.
     stop_grace_period: 2m
     depends_on:
@@ -123,6 +131,8 @@ services:
       - backend
     logging: *logging
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
 
   # One dump a night into ./backups, 14 days kept (ops/backup-loop.sh).
   backup:

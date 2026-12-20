@@ -15,7 +15,11 @@ COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
 # from /app.
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 COPY pyproject.toml uv.lock .python-version ./
-RUN uv sync --locked --no-dev --no-install-project
+# Production leaves out the `dev` group, which holds the dev-only trend scrapers
+# (pytrends, ddgs). The dev compose passes UV_SYNC_FLAGS="" so its containers,
+# which run as ENVIRONMENT=development, still have them.
+ARG UV_SYNC_FLAGS=--no-dev
+RUN uv sync --locked $UV_SYNC_FLAGS --no-install-project
 
 COPY app/ app/
 COPY migrations/ migrations/

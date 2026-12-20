@@ -259,7 +259,7 @@ async def _resolve_reader(
     if reader is None:
         return None
     # A token from before the last password change: a reset signs out every device.
-    if fingerprint is not None and not password_unchanged(fingerprint, reader.password_hash):
+    if not password_unchanged(fingerprint, reader.password_hash):
         return None
 
     return AuthenticatedReader(

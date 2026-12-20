@@ -20,6 +20,10 @@ x-backend: &backend
   build:
     context: ./backend
     dockerfile: Dockerfile
+    # The dev-only trend sources (Google Trends, DuckDuckGo) need the `dev`
+    # group; the production image leaves it out (backend/Dockerfile).
+    args:
+      UV_SYNC_FLAGS: ""
   # Both locations, because `config.py` reads both: its `env_file` is
   # `(".env", "../.env")` relative to the process's cwd, so a host venv running
   # from backend/ picks up backend/.env *and the repo-root .env*. Compose only

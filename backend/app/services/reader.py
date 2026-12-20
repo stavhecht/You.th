@@ -454,7 +454,10 @@ class ReaderService:
         rows = await self._session.execute(
             select(Article.slug, ReaderSave.folder_id)
             .join(ReaderSave, ReaderSave.article_id == Article.id)
-            .where(ReaderSave.reader_id == reader_id)
+            .where(
+                ReaderSave.reader_id == reader_id,
+                Article.status == ArticleStatus.PUBLISHED,
+            )
         )
         return {slug: folder_id for slug, folder_id in rows.all()}
 

@@ -65,6 +65,12 @@ class TrendProvider(Protocol):
         ...
 
 
+def search_region(geo: str, language: str) -> str:
+    """``US``/``en`` -> ``us-en`` region code for search providers."""
+    country = "uk" if geo.upper() == "GB" else geo.lower()
+    return f"{country}-{language.lower()}"
+
+
 class WebSearchProvider(Protocol):
     name: str
 

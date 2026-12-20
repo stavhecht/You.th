@@ -6,6 +6,12 @@ the Trend Search Agent, finds and scores what people are getting interested in;
 its second half checks the best of those in PubMed and Europe PMC. There is no
 research logic in n8n.
 
+**n8n is for development only; it is not part of the deployed app.** In
+production the weekly research run is queued by a scheduled task (AWS
+EventBridge Scheduler) running `python -m app.research.enqueue` with the backend
+image, and Caddy answers 404 for `/api/automation/*` (see
+`backend/app/research/enqueue.py`).
+
 | Workflow | Trigger | Calls |
 |---|---|---|
 | `workflows/weekly_research.json` | Schedule, cron from `RESEARCH_WEEKLY_CRON` (default `0 8 * * 0`, Sunday 08:00) | `POST /api/automation/research/runs` with `RESEARCH_WEEKLY_PARAMS` and `"mode": "weekly"`, then `GET …/runs/{id}` every minute until the run finishes (at most 45 checks), then `GET …/runs/{id}/result`, then (optionally) a summary to `RESEARCH_NOTIFY_URL` |

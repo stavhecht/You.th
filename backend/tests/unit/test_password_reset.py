@@ -243,9 +243,7 @@ async def test_a_reset_signs_out_every_device() -> None:
     assert (await resolve(token)).id == READER_ID
     reader.password_hash = "new-hash"
     assert await resolve(token) is None
-    assert (
-        await resolve(legacy)
-    ).id == READER_ID  # issued before fingerprints, until it expires
+    assert await resolve(legacy) is None  # tokens without a password fingerprint are refused
 
 
 async def test_one_address_gets_at_most_three_reset_emails_an_hour(

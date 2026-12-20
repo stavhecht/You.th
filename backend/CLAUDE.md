@@ -92,13 +92,15 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   it fails the call at once and sends that provider nothing more for the rest of the run.
 - **The trend sources' keys are optional, and each is skipped without one**, with the reason
   in the run's provider status: `BRAVE_SEARCH_API_KEY` (web search through Brave's documented
-  API; ddgs otherwise), `YOUTUBE_API_KEY` (~1,010 of the default 10,000 daily quota units a
+  API; ddgs otherwise in development, skipped in production), `YOUTUBE_API_KEY` (~1,010 of the default 10,000 daily quota units a
   run, `YOUTUBE_MAX_SEARCHES_PER_RUN`). Keys travel in
   headers, never in a logged URL. `RESEARCH_ENABLED_SOURCES` lists what a run may use;
   `google_news` is deliberately not in the default (see [app/research/CLAUDE.md](app/research/CLAUDE.md)).
 - **`NEWS_API_KEY` is optional, and its free plan is for development only**: 100 requests a
-  day, delayed 24 h. A run uses up to 50. When it is unset or out of quota, DuckDuckGo news
-  answers instead, and the candidate's `signals.news.source` says which one.
+  day, delayed 24 h; production needs a paid plan. A run uses up to 50. In development, when
+  it is unset or out of quota, DuckDuckGo news answers instead, and the candidate's
+  `signals.news.source` says which one; in production there is no fallback and news is
+  skipped (`research/factory.py::build_news_provider`).
 - **Testing phase (since 2026-10-01): image generation and News API are switched off in the
   root `.env`, keys kept.** `IMAGE_PROVIDER=none` makes drafts text-only (illustrate cause
   `disabled`; the console's Regenerate answers 503). `NEWS_API_ENABLED=false` makes research

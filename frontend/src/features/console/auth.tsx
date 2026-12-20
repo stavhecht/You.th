@@ -49,7 +49,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // than trusted: it may have expired, or the reviewer may have been
   // deactivated since it was issued.
   useEffect(() => {
-    const stored = sessionStorage.getItem(TOKEN_KEY);
+    let stored: string | null = null;
+    try {
+      stored = sessionStorage.getItem(TOKEN_KEY);
+    } catch {
+      // Storage unavailable (restricted/private browser context).
+    }
     if (!stored) {
       setStatus("anonymous");
       return;
@@ -61,7 +66,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus("authenticated");
       })
       .catch(() => {
-        sessionStorage.removeItem(TOKEN_KEY);
+        try {
+          sessionStorage.removeItem(TOKEN_KEY);
+        } catch {
+          // Ignore storage errors on cleanup.
+        }
         setAuthToken(null);
         setStatus("anonymous");
       });
@@ -69,21 +78,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const { token, reviewer: me } = await loginRequest(email, password);
-    sessionStorage.setItem(TOKEN_KEY, token);
+    try {
+      sessionStorage.setItem(TOKEN_KEY, token);
+    } catch {
+      // Keep the in-memory session usable for this tab.
+    }
     setReviewer(me);
     setStatus("authenticated");
   }, []);
 
   const adopt = useCallback(async (token?: string) => {
     if (token) {
-      sessionStorage.setItem(TOKEN_KEY, token);
+      try {
+        sessionStorage.setItem(TOKEN_KEY, token);
+      } catch {
+        // Ignore storage errors.
+      }
       setAuthToken(token);
     }
     setReviewer(await fetchMe());
   }, []);
 
   const logout = useCallback(() => {
-    sessionStorage.removeItem(TOKEN_KEY);
+    try {
+      sessionStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
     setAuthToken(null);
     setReviewer(null);
     setStatus("anonymous");

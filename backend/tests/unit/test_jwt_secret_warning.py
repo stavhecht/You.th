@@ -38,6 +38,7 @@ _PRODUCTION = {
     "database_url": "postgresql+asyncpg://app:s3cret-enough@db.internal:5432/youth",
     "cors_origins": ["https://you.th"],
     "public_site_url": "https://you.th",
+    "contact_notify_to": "editorial@you.th",
 }
 
 
@@ -51,7 +52,10 @@ def test_production_starts_on_real_values() -> None:
         ({"jwt_secret": sorted(PUBLIC_JWT_SECRETS)[0]}, "JWT_SECRET"),
         ({"database_url": Settings.model_fields["database_url"].default}, "DATABASE_URL"),
         ({"public_site_url": "http://localhost:5173"}, "PUBLIC_SITE_URL"),
+        ({"public_site_url": "http://you.th"}, "PUBLIC_SITE_URL"),
         ({"cors_origins": ["http://localhost:5173"]}, "CORS_ORIGINS"),
+        ({"debug": True}, "DEBUG"),
+        ({"contact_notify_to": "editorial@example.com"}, "CONTACT_NOTIFY_TO"),
     ],
 )
 def test_production_refuses_a_development_default(

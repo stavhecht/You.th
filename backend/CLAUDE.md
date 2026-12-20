@@ -186,6 +186,10 @@ is needed. None of it has met a real AWS response; `tests/unit/test_serverless.p
 - **Bedrock** (`LLM_PROVIDER=bedrock`, `EMBEDDING_PROVIDER=bedrock`): see
   [app/llm/CLAUDE.md](app/llm/CLAUDE.md). Triage, the reader and topic questions now run on a
   hosted provider too, on `LIGHT_MODEL` (Haiku); before, they did nothing there.
+- **RDS needs TLS, and the URL asks for it as `?ssl=require`**, the form SQLAlchemy passes to
+  asyncpg. `scripts.migrate` connects with a plain DSN, where asyncpg would send `ssl` to the
+  server as a setting and Postgres refuses it ("cannot be changed now", reproduced locally), so
+  `to_asyncpg_dsn` rewrites it to `sslmode=`. Found in review before any deploy.
 - **Maintenance runs as an ECS task on `ops.Dockerfile`** (the app image plus `scripts/`, with
   its own ignore file, so the app image still has no `scripts/`). `seed_admin
   --random-password` is for that task, which has no terminal: the reviewer then uses the

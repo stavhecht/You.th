@@ -30,6 +30,7 @@ from app.llm.embeddings.base import EmbeddingError
 from app.llm.embeddings.bedrock import TITAN_DIMENSION, BedrockEmbeddingProvider
 from app.llm.factory import build_generative_clients, hosted_transport
 from app.serverless import launch
+from scripts.migrate import to_asyncpg_dsn
 from tests.unit.test_anthropic_client import EXTRACTION_IN, GOOD_EXTRACTION, Recorder, _message
 
 SERVERLESS = {
@@ -425,3 +426,12 @@ async def test_a_wrong_width_or_an_aws_error_is_an_embedding_error() -> None:
     denied = ClientError({"Error": {"Code": "AccessDeniedException"}}, "InvokeModel")
     with pytest.raises(EmbeddingError, match="AccessDenied"):
         await BedrockEmbeddingProvider(_FakeBedrockRuntime(error=denied)).embed_query("x")
+
+
+def test_the_migration_dsn_asks_for_tls_in_a_form_asyncpg_reads() -> None:
+    """In a DSN, asyncpg sends ``ssl=require`` to Postgres as a setting, which
+    refuses it; ``sslmode`` is the DSN's own parameter."""
+    rds = "postgresql+asyncpg://youth:pw@db.example:5432/youth?ssl=require"
+    assert to_asyncpg_dsn(rds) == "postgresql://youth:pw@db.example:5432/youth?sslmode=require"
+    local = "postgresql+asyncpg://youth:youth@localhost:5433/youth"
+    assert to_asyncpg_dsn(local) == "postgresql://youth:youth@localhost:5433/youth"

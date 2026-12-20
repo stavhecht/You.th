@@ -19,7 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
-from app.domain.models import ThrottleState
+from app.domain.enums import RunStatus
+from app.domain.models import CollectionRun, PipelineRun, ThrottleState
+from app.pipeline.runner import has_pending_work
 from app.security import throttle_store
 from app.security.login_throttle import IP_BUDGET, PostgresLoginThrottle
 from app.security.spend_throttle import Budget, PostgresSpendThrottle
@@ -120,3 +122,37 @@ async def test_a_second_worker_cannot_take_the_lock() -> None:
     from app.db import dispose_engine
 
     await dispose_engine()
+
+
+async def test_pending_work_is_what_the_tick_starts_a_worker_for(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """A wrong query here leaves work waiting with no worker to start it."""
+    now = datetime.now(UTC)
+    async with factory() as session:
+        # The database is shared with other suites: retire their live rows,
+        # inside this transaction only.
+        for table in ("pipeline_runs", "research_runs", "collection_runs"):
+            await session.execute(
+                text(f"UPDATE {table} SET status = 'failed' "
+                     "WHERE status IN ('queued', 'running')")
+            )
+        assert await has_pending_work(session, now) is False
+
+        waiting = PipelineRun(
+            topic="retry", status=RunStatus.QUEUED, next_attempt_at=now + timedelta(minutes=5)
+        )
+        session.add(waiting)
+        await session.flush()
+        assert await has_pending_work(session, now) is False, "still in its backoff"
+        assert await has_pending_work(session, now + timedelta(minutes=6)), "backoff over"
+
+        waiting.status = RunStatus.RUNNING  # stranded: only a worker's sweep recovers it
+        await session.flush()
+        assert await has_pending_work(session, now)
+
+        waiting.status = RunStatus.FAILED
+        session.add(CollectionRun(label="pending-work-test", kind="social_daily"))
+        await session.flush()
+        assert await has_pending_work(session, now)
+        await session.rollback()

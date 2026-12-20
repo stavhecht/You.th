@@ -63,5 +63,5 @@ Estimated for us-east-1, low traffic, and 6 to 10 articles a week. Not measured.
 - **One NAT instance.** If it stops, the API and the worker lose the internet. `network.tf` says how to switch to a NAT Gateway (about $30 a month more).
 - **Lambda gets its secrets as environment variables.** The ECS tasks read them from Secrets Manager. See the note in `settings.tf`.
 - **The API Lambda holds one database connection per request, with no pool.** `api_reserved_concurrency` (10) caps it below db.t4g.micro's connection limit.
-- **The tick sets how long some work waits.** Work a reviewer queues starts the worker at once. A retry whose backoff has passed, or a run stranded by a stopped task, waits for the next tick.
+- **The tick sets how long some work waits.** Work a reviewer queues starts the worker at once. A retry whose backoff has passed, or a run stranded by a stopped task, waits for the next tick. So does work queued in the half minute a worker that found nothing left is shutting down: ECS still lists it as running, so no second one starts (`serverless/launch.py`). A draft can start up to 5 minutes late that way; nothing is lost.
 - **Model IDs and IAM actions for Claude in Bedrock** come from Anthropic's Bedrock documentation (`bedrock-mantle:CreateInference`, `anthropic.claude-*`). They have not been checked against an account.

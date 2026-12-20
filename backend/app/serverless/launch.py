@@ -40,6 +40,8 @@ def _start(settings: Settings) -> bool:
         cluster=settings.worker_ecs_cluster, family=family, desiredStatus="RUNNING"
     )["taskArns"]
     if running:
+        # Includes a worker that found nothing and is stopping (about 30 s);
+        # what is queued meanwhile waits for the next tick (README, known limits).
         return False
     response = ecs.run_task(
         cluster=settings.worker_ecs_cluster,

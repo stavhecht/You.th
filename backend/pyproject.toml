@@ -41,12 +41,6 @@ dependencies = [
     # Starlette parses multipart bodies through this; without it the console's
     # image upload endpoint raises at import time rather than at request time.
     "python-multipart>=0.0.20",
-    # Research agent (`app/research/`). Google has no free official Trends API;
-    # pytrends scrapes the Explore endpoints and is archived upstream, so it is
-    # imported by `research/providers/google_trends.py` alone and swappable
-    # there. It brings pandas. ddgs is keyless DuckDuckGo web and news search.
-    "pytrends>=4.9.2",
-    "ddgs>=9.0",
     # Trend search RSS/Atom parsing (`research/trends/sources/rss.py`). Handles
     # the malformed, mis-encoded and half-Atom feeds real publishers serve, and
     # normalises their dates; a hand parser would relearn each of those.
@@ -100,6 +94,11 @@ python-interpreter-path = ".venv/bin/python"
 
 [dependency-groups]
 dev = [
+    # Dev-only trend/search scrapers (never installed in --no-dev prod images).
+    # pytrends is archived upstream and brings pandas; ddgs scrapes DuckDuckGo.
+    # Both are gated behind ENVIRONMENT != "production" in research/factory.py.
+    "pytrends>=4.9.2",
+    "ddgs>=9.0",
     "mypy>=1.13",
     "numpy>=2",
     "pytest>=8.3",

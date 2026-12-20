@@ -408,9 +408,9 @@ class Settings(BaseSettings):
     research_max_candidates: int = 50
     #: Trend sources a run may use. A trigger can narrow this list, never widen
     #: it. A source needing a key it does not have is skipped and says so.
-    #: `google_news` is deliberately absent: its feed is published "for
-    #: personal, non-commercial use" (see research/trends/sources/google_news.py)
-    #: — add it here only if that fits this deployment.
+    #: ``google_trends`` (archived pytrends scraper) and ``google_news``
+    #: (non-commercial RSS feed) are dev-only: ``research/factory.py``
+    #: automatically excludes them when ``ENVIRONMENT=production``.
     research_enabled_sources: CsvList = [
         "google_trends", "rss", "gdelt", "news", "web", "youtube",
     ]
@@ -510,14 +510,15 @@ class Settings(BaseSettings):
         "sciencedirect.com",
         "europepmc.org",
     ]
-    #: newsapi.org key. Empty means the keyless DuckDuckGo news fallback.
+    #: newsapi.org key (production requires a commercial/paid plan). Empty
+    #: falls back to DuckDuckGo news in development, and skips ``news`` in
+    #: production.
     news_api_key: str = ""
-    #: Off means DuckDuckGo news even when a key is set — a switch, so pausing
-    #: News API (its free plan is 100 requests a day) does not mean deleting
-    #: the key from `.env`.
+    #: Switch to pause News API without deleting the key from `.env` (falls
+    #: back to DuckDuckGo news in development only).
     news_api_enabled: bool = True
-    #: Brave Search API subscription token. Set, web search uses Brave's
-    #: documented API; empty, it falls back to keyless DuckDuckGo (ddgs).
+    #: Brave Search API subscription token. Empty falls back to DuckDuckGo
+    #: (ddgs) in development, and skips ``web`` in production.
     brave_search_api_key: str = ""
     #: YouTube Data API v3 key. Empty skips the YouTube source.
     youtube_api_key: str = ""
@@ -708,20 +709,29 @@ class Settings(BaseSettings):
         problems = [
             name
             for name, bad in (
+                ("DEBUG", self.debug),
                 ("JWT_SECRET", self.jwt_secret in PUBLIC_JWT_SECRETS),
                 ("DATABASE_URL", "youth:youth@" in self.database_url),
-                ("PUBLIC_SITE_URL", any(host in self.public_site_url for host in local)),
+                (
+                    "PUBLIC_SITE_URL",
+                    not self.public_site_url.startswith("https://")
+                    or any(host in self.public_site_url for host in local),
+                ),
                 (
                     "CORS_ORIGINS",
                     any(host in origin for origin in self.cors_origins for host in local),
+                ),
+                (
+                    "CONTACT_NOTIFY_TO",
+                    self.contact_notify_to.strip().lower() == "editorial@example.com",
                 ),
             )
             if bad
         ]
         if problems:
             raise ValueError(
-                f"ENVIRONMENT=production but {', '.join(problems)} still "
-                f"{'holds its' if len(problems) == 1 else 'hold their'} development value"
+                f"ENVIRONMENT=production has unsafe or development values for: "
+                f"{', '.join(problems)}"
             )
         return self
 

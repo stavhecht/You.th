@@ -43,6 +43,7 @@ so it fires on a distributed attack rather than on a bad afternoon.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from collections.abc import Callable
@@ -228,10 +229,15 @@ class InMemoryLoginThrottle:
         state.blocked_until = now + block.total_seconds()
         state.failures.clear()
 
+        label = (
+            hashlib.sha256(key[1].encode()).hexdigest()[:12]
+            if key[0] == "account"
+            else key[1]
+        )
         logger.warning(
             "login blocked for %s %r after %d failures: %.0fs (tier %d/%d)",
             key[0],
-            key[1],
+            label,
             budget.max_failures,
             block.total_seconds(),
             state.tier,

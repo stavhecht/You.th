@@ -26,24 +26,17 @@ from app.llm.factory import build_generative_clients, llamacpp_chat
 from app.llm.ollama_client import build_ollama_client
 from app.research.contracts import PastTopic, ResearchConfig
 from app.research.evidence import EvidenceDeps
-from app.research.providers.base import NewsProvider, WebSearchProvider
+from app.research.providers.base import NewsProvider, WebSearchProvider, search_region
 from app.research.providers.brave import BraveSearchProvider
-from app.research.providers.google_trends import GoogleTrendsProvider
-from app.research.providers.news import (
-    DuckDuckGoNewsProvider,
-    FallbackNewsProvider,
-    NewsApiProvider,
-)
+from app.research.providers.news import NewsApiProvider
 from app.research.providers.scientific import (
     EuropePMCEvidenceProvider,
     PubMedEvidenceProvider,
 )
-from app.research.providers.web_search import SimpleWebSearchProvider, ddgs_region
 from app.research.trends.feeds import load_sources_file
 from app.research.trends.graph import TrendDeps
 from app.research.trends.history import TopicStore
 from app.research.trends.sources.adapters import (
-    GoogleTrendsSource,
     NewsSearchSource,
     WebSearchSource,
 )
@@ -53,7 +46,6 @@ from app.research.trends.sources.gdelt import (
     GdeltSource,
     detect_gdelt_throttle,
 )
-from app.research.trends.sources.google_news import GoogleNewsSource
 from app.research.trends.sources.rss import FeedStateStore, RssSource
 from app.research.trends.sources.youtube import YouTubeSource, detect_youtube_quota
 from app.research.triage import LlamaCppTriageClient, OllamaTriageClient
@@ -70,8 +62,11 @@ logger = logging.getLogger(__name__)
 NEWS_API_RPS = 1.0
 #: Publisher feeds: one request each per run, from many hosts.
 RSS_RPS = 2.0
-#: Google News RSS has no published limit; it is a feed reader's endpoint.
+#: Google News RSS has no published limit; dev-only (non-commercial feed terms).
 GOOGLE_NEWS_RPS = 0.5
+#: Trend sources restricted to development (unofficial scrapers / non-commercial ToS).
+#: Production (ENVIRONMENT=production) never enables or imports them.
+DEV_ONLY_SOURCES = frozenset({"google_trends", "google_news"})
 #: GDELT asks for at most one request every five seconds per IP.
 GDELT_RPS = 1 / 6
 #: Brave's free plan: 1 request a second.
@@ -113,24 +108,40 @@ def source_client(
 
 
 def build_news_provider(
-    settings: Settings, http: httpx.AsyncClient, region: str
-) -> NewsProvider:
-    """News API with DuckDuckGo news behind it, or DuckDuckGo news alone."""
-    ddg = DuckDuckGoNewsProvider(region=region)
-    if not settings.news_api_enabled or not settings.news_api_key:
-        return ddg
-    news_api = NewsApiProvider(
-        throttled_client(settings, http, "news_api", NEWS_API_RPS), settings.news_api_key
+    settings: Settings, http: httpx.AsyncClient, region: str | None = None
+) -> NewsProvider | None:
+    """News API in all environments; DuckDuckGo news fallback in development only."""
+    has_news_api = settings.news_api_enabled and bool(settings.news_api_key)
+    news_api = (
+        NewsApiProvider(
+            throttled_client(settings, http, "news_api", NEWS_API_RPS), settings.news_api_key
+        )
+        if has_news_api
+        else None
     )
+    if settings.environment == "production":
+        return news_api
+    from app.research.providers.news import DuckDuckGoNewsProvider, FallbackNewsProvider
+
+    target_region = region or search_region(settings.research_geo, settings.research_language)
+    ddg = DuckDuckGoNewsProvider(region=target_region)
+    if news_api is None:
+        return ddg
     return FallbackNewsProvider(news_api, ddg)
 
 
-def build_web_provider(settings: Settings, http: httpx.AsyncClient) -> WebSearchProvider:
-    """Brave's documented API when keyed, keyless DuckDuckGo (ddgs) otherwise."""
+def build_web_provider(
+    settings: Settings, http: httpx.AsyncClient
+) -> WebSearchProvider | None:
+    """Brave Search API when keyed; DuckDuckGo (ddgs) fallback in development only."""
     if settings.brave_search_api_key:
         return BraveSearchProvider(
             source_client(settings, http, "brave", BRAVE_RPS), settings.brave_search_api_key
         )
+    if settings.environment == "production":
+        return None
+    from app.research.providers.web_search import SimpleWebSearchProvider
+
     return SimpleWebSearchProvider()
 
 
@@ -143,28 +154,42 @@ def build_trend_sources(
 ) -> tuple[list[TrendSource], dict[str, str]]:
     """The run's enabled sources, in collection order, and why any could not be built."""
     enabled = set(config.enabled_sources)
+    is_prod = settings.environment == "production"
     feed_list = load_sources_file(settings.research_sources_file)
-    region = ddgs_region(config.geo, config.language)
+    region = search_region(config.geo, config.language)
     sources: list[TrendSource] = []
     unavailable: dict[str, str] = {}
 
     if "google_trends" in enabled:
-        sources.append(
-            GoogleTrendsSource(
-                GoogleTrendsProvider(
-                    min_interval=settings.research_trends_request_interval_seconds
-                ),
-                window_days=config.trend_window_days,
+        if is_prod:
+            unavailable["google_trends"] = "disabled in production (dev-only scraper)"
+        else:
+            from app.research.providers.google_trends import GoogleTrendsProvider
+            from app.research.trends.sources.adapters import GoogleTrendsSource
+
+            sources.append(
+                GoogleTrendsSource(
+                    GoogleTrendsProvider(
+                        min_interval=settings.research_trends_request_interval_seconds
+                    ),
+                    window_days=config.trend_window_days,
+                )
             )
-        )
     if "rss" in enabled:
         sources.append(
             RssSource(source_client(settings, http, "rss", RSS_RPS), feed_list, feeds)
         )
     if "google_news" in enabled:
-        sources.append(
-            GoogleNewsSource(source_client(settings, http, "google_news", GOOGLE_NEWS_RPS))
-        )
+        if is_prod:
+            unavailable["google_news"] = (
+                "disabled in production (dev-only non-commercial feed)"
+            )
+        else:
+            from app.research.trends.sources.google_news import GoogleNewsSource
+
+            sources.append(
+                GoogleNewsSource(source_client(settings, http, "google_news", GOOGLE_NEWS_RPS))
+            )
     if "gdelt" in enabled:
         sources.append(
             GdeltSource(
@@ -183,9 +208,17 @@ def build_trend_sources(
             )
         )
     if "news" in enabled:
-        sources.append(NewsSearchSource(build_news_provider(settings, http, region)))
+        news_provider = build_news_provider(settings, http, region)
+        if news_provider is not None:
+            sources.append(NewsSearchSource(news_provider))
+        else:
+            unavailable["news"] = "no NEWS_API_KEY configured (or NEWS_API_ENABLED=false)"
     if "web" in enabled:
-        sources.append(WebSearchSource(build_web_provider(settings, http)))
+        web_provider = build_web_provider(settings, http)
+        if web_provider is not None:
+            sources.append(WebSearchSource(web_provider))
+        else:
+            unavailable["web"] = "no BRAVE_SEARCH_API_KEY configured"
     if "youtube" in enabled:
         if settings.youtube_api_key:
             sources.append(

@@ -350,13 +350,15 @@ export function PrivacyRoute() {
           it requires.
         </li>
       </ul>
-      {/* retrieval ENABLED_PROVIDERS; config.research_enabled_sources (google_trends,
-          rss, gdelt, news: DuckDuckGo while NEWS_API_ENABLED=false, web: Brave,
-          youtube); products/ openFDA. Queries are built from topics, never readers. */}
+      {/* Production sources only (google_trends, google_news, and ddgs are
+          dev-only and disabled when ENVIRONMENT=production): retrieval
+          ENABLED_PROVIDERS; config.research_enabled_sources (rss, gdelt, news:
+          News API, web: Brave, youtube); products/ openFDA. Queries are built
+          from topics, never readers. */}
       <p className={LEGAL_P}>
         To find studies and see which topics people are discussing, we send searches
         to research databases and public sources: PubMed, Europe PMC, OpenAlex,
-        openFDA, Brave Search, DuckDuckGo, Google Trends, GDELT, YouTube and
+        openFDA, Brave Search, News API, GDELT, YouTube and
         publishers&rsquo; news feeds. Those searches contain topic words only, never
         anything about you.
       </p>

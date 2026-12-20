@@ -44,6 +44,9 @@ python -m scripts.scan_trends                 # trend discovery; dry run makes t
                                               # (same code as the console's Run scan button)
 python -m scripts.scan_trends --bootstrap --apply   # one-time, ~3 min: build the baseline
                                                     # (4 months; retention keeps 120 days)
+python -m app.research.enqueue                # queue the weekly research run; production's
+                                              # scheduled task (n8n is dev-only); exit 0 if
+                                              # one is already active
 python -m scripts.trend_search                # Trend Search Agent, live and dry: what the
                                               # sources say today; --apply queues a real run
 

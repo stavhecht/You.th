@@ -23,9 +23,12 @@ It writes `research_candidates` and never enqueues: "generate 4–6 articles wee
 specified, and the decision taken was automatic research with a human pressing Generate draft.
 DESIGN.md §4b has the design. What to know when editing:
 
-- **One entry point, two triggers.** `research/service.py::start_research_run` is called by
-  `POST /console/research/runs` (the desk button, reviewer JWT) and
-  `POST /api/automation/research/runs` (n8n, `X-Trigger-Token`). n8n holds the schedule, the
+- **One entry point, three triggers.** `research/service.py::start_research_run` is called by
+  `POST /console/research/runs` (the desk button, reviewer JWT),
+  `POST /api/automation/research/runs` (n8n, `X-Trigger-Token`, development only) and
+  `python -m app.research.enqueue` (2026-12-20: production's weekly schedule, run by AWS
+  EventBridge Scheduler as a one-off task in the backend image; Caddy closes
+  `/api/automation/*` and n8n is not deployed; a run already active exits 0). n8n holds the schedule, the
   parameters (`RESEARCH_WEEKLY_PARAMS`) and the notification (`RESEARCH_NOTIFY_URL`), and
   nothing else. Do not put research logic in a workflow, and do not route the desk button
   through n8n: it must work while n8n is down. `mode` (weekly/manual) is metadata only. **No
@@ -158,6 +161,13 @@ DESIGN.md §4b has the design. What to know when editing:
   seed and sweeps every feed.
 - **Deep research reuses the article pipeline's extraction and `TemplateQueryStrategy`**, so an
   `UnanchoredQuery` topic is discarded before anyone can promote it.
+- **Google Trends, Google News and the DuckDuckGo fallbacks are development-only** (2026-12-20,
+  `factory.py::DEV_ONLY_SOURCES`, `build_news_provider`, `build_web_provider`): pytrends and ddgs
+  are unofficial scrapers and Google News' feed is non-commercial. With
+  `ENVIRONMENT=production` they are reported unavailable, news needs `NEWS_API_KEY` (a paid
+  plan) and web search needs `BRAVE_SEARCH_API_KEY`, or the source is skipped. The two packages
+  are in the `dev` group: the production image leaves them out, and the dev compose builds
+  with `UV_SYNC_FLAGS=""` to keep them.
 - **pytrends is archived and its `retries=` option crashes under urllib3 2**
   (`method_whitelist`). It is created with `retries=0`, and `GoogleTrendsProvider` does its own
   pacing (4 s) and 429 backoff (15 s, 45 s). Only that file imports pytrends.

@@ -26,7 +26,6 @@ from app.research.factory import (
     source_client,
 )
 from app.research.providers.scientific import EuropePMCEvidenceProvider, PubMedEvidenceProvider
-from app.research.providers.web_search import ddgs_region
 from app.retrieval.factory import (
     build_europe_pmc_provider,
     build_http_client,
@@ -107,12 +106,11 @@ async def execute_collection_run(
                     now=now,
                 )
             elif kind == CollectionKind.PRODUCT_DISCOVERY:
-                region = ddgs_region(settings.research_geo, settings.research_language)
                 await discover_products(
                     session,
                     report,
                     read_call=build_reader_call(settings),
-                    news=build_news_provider(settings, http, region),
+                    news=build_news_provider(settings, http),
                     web=build_web_provider(settings, http),
                     fda_http=source_client(settings, http, "openfda", OPENFDA_RPS),
                     settings=settings,

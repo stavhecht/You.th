@@ -31,8 +31,12 @@ from app.products.contracts import CATEGORY_INFO, FDA_CATEGORIES, ProductCategor
 from app.products.fda import lookup_510k
 from app.products.resolve import is_official_url, is_product_page
 from app.products.store import Mention, record_mentions, refresh_statuses
-from app.research.providers.base import NewsProvider, ProviderUnavailable, WebSearchProvider
-from app.research.providers.web_search import ddgs_region
+from app.research.providers.base import (
+    NewsProvider,
+    ProviderUnavailable,
+    WebSearchProvider,
+    search_region,
+)
 from app.research.scoring import mentions
 from app.retrieval.throttle import HttpClient
 from app.social.contracts import CollectionError, CollectionStatus, SourceLog
@@ -58,13 +62,21 @@ async def discover_products(
     report: RunReport,
     *,
     read_call: ReadCall | None,
-    news: NewsProvider,
-    web: WebSearchProvider,
+    news: NewsProvider | None,
+    web: WebSearchProvider | None,
     fda_http: HttpClient,
     settings: Settings,
     now: datetime,
 ) -> None:
-    feeds, news_log = SourceLog(), SourceLog()
+    feeds = SourceLog()
+    news_log = (
+        SourceLog()
+        if news is not None
+        else SourceLog(
+            CollectionStatus.NOT_CONFIGURED,
+            "no NEWS_API_KEY configured (or NEWS_API_ENABLED=false)",
+        )
+    )
     report.sources = {"feeds": feeds, "news": news_log}
     texts: dict[str, str] = {}
     origins: dict[str, tuple[str, str | None, datetime | None]] = {}
@@ -89,24 +101,27 @@ async def discover_products(
 
     today = now.date()
     categories = [c for c in ProductCategory if c in CATEGORY_INFO]
-    for category in categories[: settings.product_max_news_queries]:
-        if news_log.stopped:
-            break
-        phrase = CATEGORY_INFO[category][0]
-        try:
-            found = await news.search(
-                [phrase],
-                since=today - timedelta(days=NEWS_LOOKBACK_DAYS),
-                until=today,
-                language=settings.research_language,
-            )
-        except ProviderUnavailable as exc:
-            news_log.failed(provider_error(exc), f"news {phrase!r}")
-            continue
-        news_log.ok(len(found.articles))
-        for article in found.articles:
-            texts.setdefault(article.url, article.title)
-            origins.setdefault(article.url, ("news", article.source, article.published_at))
+    if news is not None:
+        for category in categories[: settings.product_max_news_queries]:
+            if news_log.stopped:
+                break
+            phrase = CATEGORY_INFO[category][0]
+            try:
+                found = await news.search(
+                    [phrase],
+                    since=today - timedelta(days=NEWS_LOOKBACK_DAYS),
+                    until=today,
+                    language=settings.research_language,
+                )
+            except ProviderUnavailable as exc:
+                news_log.failed(provider_error(exc), f"news {phrase!r}")
+                continue
+            news_log.ok(len(found.articles))
+            for article in found.articles:
+                texts.setdefault(article.url, article.title)
+                origins.setdefault(
+                    article.url, ("news", article.source, article.published_at)
+                )
 
     wanted = {key: text for key, text in texts.items() if worth_reading(text)}
     # News first: we searched for it this run, and the feed backlog alone fills the budget.
@@ -153,7 +168,7 @@ async def _confirm(
     session: AsyncSession,
     report: RunReport,
     *,
-    web: WebSearchProvider,
+    web: WebSearchProvider | None,
     fda_http: HttpClient,
     settings: Settings,
     now: datetime,
@@ -164,7 +179,11 @@ async def _confirm(
     looks them up. A lookup that could not run does not use up the product's turn.
     """
     not_asked = "not asked: no product this run needed it"
-    web_log = SourceLog(CollectionStatus.EMPTY, not_asked)
+    web_log = (
+        SourceLog(CollectionStatus.EMPTY, not_asked)
+        if web is not None
+        else SourceLog(CollectionStatus.NOT_CONFIGURED, "no BRAVE_SEARCH_API_KEY configured")
+    )
     fda_log = SourceLog(CollectionStatus.EMPTY, not_asked)
     report.sources["web"], report.sources["openfda"] = web_log, fda_log
     pending = (
@@ -182,11 +201,11 @@ async def _confirm(
         .scalars()
         .all()
     )
-    region = ddgs_region(settings.research_geo, settings.research_language)
+    region = search_region(settings.research_geo, settings.research_language)
     checked: set[str] = set()
     for product in pending:
         answered = False
-        if product.official_url is None and not web_log.stopped:
+        if web is not None and product.official_url is None and not web_log.stopped:
             try:
                 results = await web.search(
                     f"{product.brand} {product.name}", region=region, max_results=5

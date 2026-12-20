@@ -24,6 +24,7 @@ from typing import Any, Protocol
 from ollama import AsyncClient
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.llm.anthropic_client import Transport, structured_call
 from app.llm.base import LLMError, LLMResult
 from app.llm.llamacpp_client import LlamaCppChat
 from app.llm.ollama_client import structured_chat
@@ -198,6 +199,30 @@ class LlamaCppTriageClient(OllamaTriageClient):
             output_format=TriageOutput,
             max_tokens=TRIAGE_MAX_TOKENS,
             temperature=0.0,
+        )
+
+
+class HostedTriageClient(OllamaTriageClient):
+    """Triage on hosted Claude (``light_model``), for ``LLM_PROVIDER=anthropic`` or
+    ``bedrock``. Same batches, prompt and checks; only the transport differs.
+
+    It used to be skipped on the hosted path, which left the raw rising queries
+    as topics, the failure ``LlamaCppTriageClient`` was written to end.
+    """
+
+    def __init__(self, transport: Transport, model: str) -> None:
+        super().__init__(None, model)  # type: ignore[arg-type]
+        self._transport = transport
+
+    async def _ask(self, user: str) -> LLMResult[Any]:
+        return await structured_call(
+            self._transport,
+            call="research triage",
+            model=self._model,
+            max_tokens=TRIAGE_MAX_TOKENS,
+            system=TRIAGE_SYSTEM_PROMPT,
+            user=user,
+            output_format=TriageOutput,
         )
 
 

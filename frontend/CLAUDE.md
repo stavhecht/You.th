@@ -28,6 +28,11 @@ those three controls staying consistent is a safety property.
 mirroring a Next `app/` tree one-for-one, and keep `window` out of render paths above the
 route level.
 
+**`VITE_API_BASE`** (build time, 2026-12-20) points `lib/api/client.ts` at another origin's
+`/api`: the serverless deployment's API Gateway, called directly so the rate limits see each
+visitor's address (see [infra/terraform/README.md](../infra/terraform/README.md)). Unset, it is
+the site's own `/api`, as everywhere else. Image and share URLs stay site-relative.
+
 **Two route groups that share only `App.tsx`.** The public site (`/`, `/a/:slug`, `/about`,
 `/join`, `/forgot-password`, `/you`, `/contact`, `/privacy`, `/terms`, `/accessibility`) renders under `PublicLayout` — site bar, category drawer, mobile
 tab bar. There is no sign-in page (2026-12-07): signing in, and asking for a reset link, is

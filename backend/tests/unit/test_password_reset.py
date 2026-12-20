@@ -114,10 +114,11 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(readers_api, "send_email", _send)
 
     settings = get_settings().model_copy(update={"jwt_secret": SECRET})
+    async def _allowed(**_: Any) -> None:
+        return None
+
     allow = SimpleNamespace(
-        retry_after=lambda **_: None,
-        record_failure=lambda **_: None,
-        record_success=lambda **_: None,
+        retry_after=_allowed, record_failure=_allowed, record_success=_allowed
     )
     app = create_app()
     app.dependency_overrides[deps.get_session] = _session
@@ -251,8 +252,7 @@ async def test_one_address_gets_at_most_three_reset_emails_an_hour(
 ) -> None:
     """Each request mails a stranger; the login's budget let one address get twenty."""
     http, state = client
-    configured = deps._password_reset_throttle._budgets["account"]  # type: ignore[attr-defined]
-    fresh = InMemoryLoginThrottle(account_budget=configured)
+    fresh = InMemoryLoginThrottle(account_budget=deps.RESET_BUDGET)
     state["app"].dependency_overrides[deps.get_password_reset_throttle] = lambda: fresh
     ips = iter(f"203.0.113.{n}" for n in range(1, 100))  # a new IP each time
     state["app"].dependency_overrides[deps.client_ip] = lambda: next(ips)

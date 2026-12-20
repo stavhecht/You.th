@@ -59,6 +59,9 @@ pinned by that test, and neither module ever enqueues an article. What to know:
   and cascade to observations, topic links and product mentions; `text_readings` go too.
   Topics, products and candidates' computed numbers stay. The prune runs **first** and commits alone, so a
   crash later in the run cannot skip it day after day and turn a bug into a storage-policy breach.
+- **The reader and topic questions run on any provider** (`intel/reader.py::model_call`,
+  2026-12-20): the local server, or `LIGHT_MODEL` on a hosted one. Before, the hosted path
+  returned no call and social and product runs read nothing.
 - **One model call reads texts for both modules** (`intel/reader.py`): the wellness topic and
   any named products, in batches of 20, at most `social_max_reading_batches` per run, cached
   in `text_readings` by sha256(`READER_VERSION` + text) so an unchanged text is never read

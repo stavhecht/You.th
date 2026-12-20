@@ -20,6 +20,7 @@ a 429 is the real one.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -60,9 +61,9 @@ def _throttle(clock: _Clock, **kwargs: Budget) -> InMemoryLoginThrottle:
     return InMemoryLoginThrottle(clock=clock, **kwargs)
 
 
-def _fail(throttle: InMemoryLoginThrottle, times: int, *, ip: str, email: str) -> None:
+async def _fail(throttle: InMemoryLoginThrottle, times: int, *, ip: str, email: str) -> None:
     for _ in range(times):
-        throttle.record_failure(ip=ip, email=email)
+        await throttle.record_failure(ip=ip, email=email)
 
 
 # ---------------------------------------------------------------------------
@@ -70,60 +71,60 @@ def _fail(throttle: InMemoryLoginThrottle, times: int, *, ip: str, email: str) -
 # ---------------------------------------------------------------------------
 
 
-def test_attempts_under_the_budget_are_not_blocked() -> None:
+async def test_attempts_under_the_budget_are_not_blocked() -> None:
     """A reviewer who mistypes must not be locked out. The budget only exists
     to bound an attack, and a limit that fires on ordinary use gets raised
     until it fires on nothing."""
     throttle = _throttle(_Clock())
 
-    _fail(throttle, IP_BUDGET.max_failures - 1, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures - 1, ip="10.0.0.1", email=EMAIL)
 
-    assert throttle.retry_after(ip="10.0.0.1", email=EMAIL) is None
+    assert await throttle.retry_after(ip="10.0.0.1", email=EMAIL) is None
 
 
-def test_exhausting_the_ip_budget_blocks_at_the_first_rung() -> None:
+async def test_exhausting_the_ip_budget_blocks_at_the_first_rung() -> None:
     clock = _Clock()
     throttle = _throttle(clock)
 
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
 
-    wait = throttle.retry_after(ip="10.0.0.1", email=EMAIL)
+    wait = await throttle.retry_after(ip="10.0.0.1", email=EMAIL)
     assert wait == pytest.approx(BLOCK_LADDER[0].total_seconds())
 
 
-def test_the_block_expires_on_its_own() -> None:
+async def test_the_block_expires_on_its_own() -> None:
     """Nothing here may become permanent — there is no unlock endpoint in this
     API, so a block that outlives its timer needs a shell on the server."""
     clock = _Clock()
     throttle = _throttle(clock)
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
 
     clock.advance(BLOCK_LADDER[0].total_seconds() + 1)
 
-    assert throttle.retry_after(ip="10.0.0.1", email=EMAIL) is None
+    assert await throttle.retry_after(ip="10.0.0.1", email=EMAIL) is None
 
 
-def test_failures_outside_the_window_do_not_accumulate() -> None:
+async def test_failures_outside_the_window_do_not_accumulate() -> None:
     """The window rolls. One wrong guess a day for a fortnight is a person who
     keeps forgetting, not an attack, and must never add up to a block."""
     clock = _Clock()
     throttle = _throttle(clock)
 
     for _ in range(IP_BUDGET.max_failures * 3):
-        throttle.record_failure(ip="10.0.0.1", email=EMAIL)
+        await throttle.record_failure(ip="10.0.0.1", email=EMAIL)
         clock.advance(IP_BUDGET.window.total_seconds() + 1)
 
-    assert throttle.retry_after(ip="10.0.0.1", email=EMAIL) is None
+    assert await throttle.retry_after(ip="10.0.0.1", email=EMAIL) is None
 
 
-def test_separate_sources_have_separate_budgets() -> None:
+async def test_separate_sources_have_separate_budgets() -> None:
     clock = _Clock()
     throttle = _throttle(clock)
 
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email="a@example.com")
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email="a@example.com")
 
-    assert throttle.retry_after(ip="10.0.0.1", email="a@example.com") is not None
-    assert throttle.retry_after(ip="10.0.0.2", email="b@example.com") is None
+    assert await throttle.retry_after(ip="10.0.0.1", email="a@example.com") is not None
+    assert await throttle.retry_after(ip="10.0.0.2", email="b@example.com") is None
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +132,7 @@ def test_separate_sources_have_separate_budgets() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_repeat_offences_climb_the_ladder() -> None:
+async def test_repeat_offences_climb_the_ladder() -> None:
     """A flat window is a rate, not a deterrent: ten guesses a minute forever
     is fourteen thousand a day at no cost. Each block has to hurt more."""
     clock = _Clock()
@@ -139,58 +140,59 @@ def test_repeat_offences_climb_the_ladder() -> None:
     seen = []
 
     for rung in BLOCK_LADDER:
-        _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
-        seen.append(throttle.retry_after(ip="10.0.0.1", email=EMAIL))
+        await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+        seen.append(await throttle.retry_after(ip="10.0.0.1", email=EMAIL))
         clock.advance(rung.total_seconds() + 1)
 
     assert seen == pytest.approx([rung.total_seconds() for rung in BLOCK_LADDER])
 
 
-def test_the_ladder_caps_rather_than_growing_without_bound() -> None:
+async def test_the_ladder_caps_rather_than_growing_without_bound() -> None:
     """The difference between a long block and a lockout. Past the top rung the
     penalty stays put, so no amount of attacking produces an unbounded one."""
     clock = _Clock()
     throttle = _throttle(clock)
 
     for _ in range(len(BLOCK_LADDER) + 3):
-        _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+        await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
         clock.advance(BLOCK_LADDER[-1].total_seconds() + 1)
 
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
-    wait = throttle.retry_after(ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+    wait = await throttle.retry_after(ip="10.0.0.1", email=EMAIL)
     assert wait == pytest.approx(BLOCK_LADDER[-1].total_seconds())
 
 
-def test_waiting_out_a_block_does_not_reset_the_tier() -> None:
+async def test_waiting_out_a_block_does_not_reset_the_tier() -> None:
     """Otherwise the ladder never leaves its first rung: an attacker sits out
     sixty seconds and gets a fresh budget at the cheapest penalty forever."""
     clock = _Clock()
     throttle = _throttle(clock)
 
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
     clock.advance(BLOCK_LADDER[0].total_seconds() + 1)
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
 
-    wait = throttle.retry_after(ip="10.0.0.1", email=EMAIL)
+    wait = await throttle.retry_after(ip="10.0.0.1", email=EMAIL)
     assert wait == pytest.approx(BLOCK_LADDER[1].total_seconds())
 
 
-def test_a_quiet_period_resets_the_tier() -> None:
+async def test_a_quiet_period_resets_the_tier() -> None:
     """The other side of it. Without decay a reviewer who fumbled twice last
     spring starts today at the top of the ladder, and the escalation designed
     for attackers lands on the only people who use the console."""
     clock = _Clock()
     throttle = _throttle(clock)
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
 
     clock.advance(TIER_DECAY.total_seconds() + 1)
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
 
-    wait = throttle.retry_after(ip="10.0.0.1", email=EMAIL)
+    wait = await throttle.retry_after(ip="10.0.0.1", email=EMAIL)
     assert wait == pytest.approx(BLOCK_LADDER[0].total_seconds())
 
 
-def test_decay_is_measured_from_the_last_failure_not_the_last_attempt_in_a_burst() -> None:
+async def test_decay_is_measured_from_the_last_failure_not_the_last_attempt_in_a_burst(
+) -> None:
     """The bug this method had while it was being written.
 
     Evaluating decay *after* recording compares a burst to itself: failures two
@@ -200,13 +202,13 @@ def test_decay_is_measured_from_the_last_failure_not_the_last_attempt_in_a_burst
     """
     clock = _Clock()
     throttle = _throttle(clock)
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)  # tier 1
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)  # tier 1
 
     clock.advance(TIER_DECAY.total_seconds() * 2)
     # A burst long enough that the naive check would compare its own members.
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
 
-    assert throttle.retry_after(ip="10.0.0.1", email=EMAIL) == pytest.approx(
+    assert await throttle.retry_after(ip="10.0.0.1", email=EMAIL) == pytest.approx(
         BLOCK_LADDER[0].total_seconds()
     )
 
@@ -216,7 +218,7 @@ def test_decay_is_measured_from_the_last_failure_not_the_last_attempt_in_a_burst
 # ---------------------------------------------------------------------------
 
 
-def test_a_distributed_attack_on_one_account_still_trips_the_account_budget() -> None:
+async def test_a_distributed_attack_on_one_account_still_trips_the_account_budget() -> None:
     """What the per-IP budget cannot see. Each source stays well under its own
     limit; only the account counter notices that they are all guessing at the
     same reviewer."""
@@ -224,9 +226,9 @@ def test_a_distributed_attack_on_one_account_still_trips_the_account_budget() ->
     throttle = _throttle(clock)
 
     for n in range(ACCOUNT_BUDGET.max_failures):
-        throttle.record_failure(ip=f"10.0.0.{n}", email=EMAIL)
+        await throttle.record_failure(ip=f"10.0.0.{n}", email=EMAIL)
 
-    assert throttle.retry_after(ip="10.0.9.9", email=EMAIL) is not None
+    assert await throttle.retry_after(ip="10.0.9.9", email=EMAIL) is not None
 
 
 def test_the_account_budget_is_looser_than_the_ip_budget() -> None:
@@ -237,7 +239,7 @@ def test_the_account_budget_is_looser_than_the_ip_budget() -> None:
     assert ACCOUNT_BUDGET.max_failures > IP_BUDGET.max_failures
 
 
-def test_the_longer_of_the_two_blocks_wins() -> None:
+async def test_the_longer_of_the_two_blocks_wins() -> None:
     """Reporting the shorter one would invite a client to retry into a block it
     was just told had expired."""
     clock = _Clock()
@@ -247,25 +249,25 @@ def test_the_longer_of_the_two_blocks_wins() -> None:
         account_budget=Budget(4, ACCOUNT_BUDGET.window),
     )
 
-    _fail(throttle, 2, ip="10.0.0.1", email=EMAIL)  # ip blocked, tier 1
+    await _fail(throttle, 2, ip="10.0.0.1", email=EMAIL)  # ip blocked, tier 1
     clock.advance(BLOCK_LADDER[0].total_seconds() + 1)
-    _fail(throttle, 2, ip="10.0.0.1", email=EMAIL)  # ip tier 2, account trips at 4
+    await _fail(throttle, 2, ip="10.0.0.1", email=EMAIL)  # ip tier 2, account trips at 4
 
-    wait = throttle.retry_after(ip="10.0.0.1", email=EMAIL)
+    wait = await throttle.retry_after(ip="10.0.0.1", email=EMAIL)
     assert wait == pytest.approx(BLOCK_LADDER[1].total_seconds())
 
 
-def test_a_successful_login_clears_both_keys() -> None:
+async def test_a_successful_login_clears_both_keys() -> None:
     """A correct password proves the caller is not whoever the counter was
     accumulating against."""
     clock = _Clock()
     throttle = _throttle(clock)
-    _fail(throttle, IP_BUDGET.max_failures - 1, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures - 1, ip="10.0.0.1", email=EMAIL)
 
-    throttle.record_success(ip="10.0.0.1", email=EMAIL)
-    _fail(throttle, IP_BUDGET.max_failures - 1, ip="10.0.0.1", email=EMAIL)
+    await throttle.record_success(ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures - 1, ip="10.0.0.1", email=EMAIL)
 
-    assert throttle.retry_after(ip="10.0.0.1", email=EMAIL) is None
+    assert await throttle.retry_after(ip="10.0.0.1", email=EMAIL) is None
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +275,7 @@ def test_a_successful_login_clears_both_keys() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_spent_entries_are_evicted_so_the_table_cannot_grow_forever() -> None:
+async def test_spent_entries_are_evicted_so_the_table_cannot_grow_forever() -> None:
     """Half the key space is chosen by the caller, so an unbounded dict here is
     the same class of bug this module exists to fix — a slow memory exhaustion
     behind a rate limiter."""
@@ -281,25 +283,27 @@ def test_spent_entries_are_evicted_so_the_table_cannot_grow_forever() -> None:
     throttle = _throttle(clock)
 
     for n in range(MAX_TRACKED_KEYS + 10):
-        throttle.record_failure(ip=f"10.{n // 65536}.{n // 256 % 256}.{n % 256}", email=EMAIL)
+        ip = f"10.{n // 65536}.{n // 256 % 256}.{n % 256}"
+        await throttle.record_failure(ip=ip, email=EMAIL)
         clock.advance(TIER_DECAY.total_seconds() + 1)
 
     assert len(throttle._state) <= MAX_TRACKED_KEYS
 
 
-def test_flooding_the_table_cannot_release_an_existing_block() -> None:
+async def test_flooding_the_table_cannot_release_an_existing_block() -> None:
     """The eviction has to refuse blocked keys, or it becomes the bypass: fill
     the table from fresh addresses and your own block is forgotten. It holds
     because reaching a block costs ten Argon2 verifications, so the memory
     attack is bounded by the CPU attack it must pay for first."""
     clock = _Clock()
     throttle = _throttle(clock)
-    _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
+    await _fail(throttle, IP_BUDGET.max_failures, ip="10.0.0.1", email=EMAIL)
 
     for n in range(MAX_TRACKED_KEYS + 100):
-        throttle.record_failure(ip=f"172.{n // 65536}.{n // 256 % 256}.{n % 256}", email=EMAIL)
+        ip = f"172.{n // 65536}.{n // 256 % 256}.{n % 256}"
+        await throttle.record_failure(ip=ip, email=EMAIL)
 
-    assert throttle.retry_after(ip="10.0.0.1", email=EMAIL) is not None
+    assert await throttle.retry_after(ip="10.0.0.1", email=EMAIL) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -485,9 +489,9 @@ def test_the_email_is_normalised_before_it_is_counted(client: Any) -> None:
     for _ in range(IP_BUDGET.max_failures - 1):
         _post(http, "wrong", email="  REVIEWER@Example.com  ")
 
-    assert throttle.retry_after(ip="10.0.0.1", email=EMAIL) is None
+    assert asyncio.run(throttle.retry_after(ip="10.0.0.1", email=EMAIL)) is None
     _post(http, "wrong", email=EMAIL)
-    assert throttle.retry_after(ip="10.0.0.1", email=EMAIL) is not None
+    assert asyncio.run(throttle.retry_after(ip="10.0.0.1", email=EMAIL)) is not None
 
 
 def test_a_forwarded_for_header_does_not_buy_a_fresh_budget() -> None:

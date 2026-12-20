@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
 
@@ -23,12 +24,21 @@ _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
-def create_engine(database_url: str, *, echo: bool = False) -> AsyncEngine:
+def create_engine(
+    database_url: str, *, echo: bool = False, pooled: bool = True
+) -> AsyncEngine:
     """Build the asyncpg engine.
 
     ``pool_pre_ping`` matters more than usual here: the pipeline worker holds
     connections idle between runs, and managed Postgres will drop them.
+
+    ``pooled=False`` (the serverless deployment) opens a connection per session.
+    A Lambda container is frozen between requests, so pooled connections die
+    under it, and every concurrent container holding a pool of fifteen would
+    exhaust a small RDS instance's connection limit.
     """
+    if not pooled:
+        return create_async_engine(database_url, echo=echo, poolclass=NullPool)
     return create_async_engine(
         database_url,
         echo=echo,
@@ -43,11 +53,25 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
     return async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
 
+#: Set on a session that queued work for the worker. In the serverless
+#: deployment the API's request session starts the worker after it commits
+#: (``api/deps.py::get_session``); everywhere else it is never read.
+QUEUED_WORK = "queued_work"
+
+
+def note_queued_work(session: AsyncSession) -> None:
+    session.info[QUEUED_WORK] = True
+
+
 def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
         settings = get_settings()
-        _engine = create_engine(settings.database_url, echo=settings.db_echo)
+        _engine = create_engine(
+            settings.database_url,
+            echo=settings.db_echo,
+            pooled=settings.deployment == "server",
+        )
     return _engine
 
 

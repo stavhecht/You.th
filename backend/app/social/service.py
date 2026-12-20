@@ -21,6 +21,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.db import note_queued_work
 from app.domain.models import CollectionRun
 from app.social.contracts import CollectionKind
 
@@ -64,6 +65,7 @@ async def start_collection_run(session: AsyncSession, kind: CollectionKind) -> C
         raise CollectionAlreadyActive(
             f"a {kind.value} run is already queued or running (started at the same moment)"
         ) from exc
+    note_queued_work(session)
     logger.info("queued collection run %s", run.label)
     return run
 

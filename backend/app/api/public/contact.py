@@ -75,7 +75,7 @@ async def submit_contact(
             )
         name, email = reader.display_name, reader.email
 
-    retry_after = throttle.retry_after(ip=ip, email=email)
+    retry_after = await throttle.retry_after(ip=ip, email=email)
     if retry_after is not None:
         raise too_many_attempts(retry_after, "Too many messages from here. Try again later.")
     # Counted here, with no `await` between check and count: counted after the
@@ -83,7 +83,7 @@ async def submit_contact(
     # counted, and each one was saved and emailed. Every attempt spends the
     # budget, refused ones too; a person sending one message a week never
     # reaches the limit.
-    throttle.record_failure(ip=ip, email=email)
+    await throttle.record_failure(ip=ip, email=email)
 
     try:
         request = await ContactService(session).submit(

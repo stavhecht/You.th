@@ -699,7 +699,7 @@ def test_illustrate_runs_after_synthesis_and_before_persist() -> None:
 # --- the spend budget on regenerate -----------------------------------------
 
 
-def test_the_spend_budget_blocks_after_its_allowance_and_then_expires() -> None:
+async def test_the_spend_budget_blocks_after_its_allowance_and_then_expires() -> None:
     """Regenerate is the only console action that bills a provider per press."""
     from datetime import timedelta
 
@@ -711,20 +711,20 @@ def test_the_spend_budget_blocks_after_its_allowance_and_then_expires() -> None:
     )
 
     for _ in range(3):
-        assert throttle.retry_after("reviewer-1") is None
-        throttle.record("reviewer-1")
+        assert await throttle.retry_after("reviewer-1") is None
+        await throttle.record("reviewer-1")
 
-    wait = throttle.retry_after("reviewer-1")
+    wait = await throttle.retry_after("reviewer-1")
     assert wait is not None and 0 < wait <= 60
     # A second reviewer has their own budget: the credit is per account, but a
     # shared office address must not make two reviewers halve each other's.
-    assert throttle.retry_after("reviewer-2") is None
+    assert await throttle.retry_after("reviewer-2") is None
 
     now[0] += 61
-    assert throttle.retry_after("reviewer-1") is None
+    assert await throttle.retry_after("reviewer-1") is None
 
 
-def test_the_budget_counts_renders_so_one_frame_costs_half_of_two() -> None:
+async def test_the_budget_counts_renders_so_one_frame_costs_half_of_two() -> None:
     """The unit is the thing being billed, not the button being pressed.
 
     A one-frame redraw draws one picture. Charging it as a whole press would
@@ -740,12 +740,12 @@ def test_the_budget_counts_renders_so_one_frame_costs_half_of_two() -> None:
         Budget(max_events=4, window=timedelta(seconds=60)), clock=lambda: now[0]
     )
 
-    throttle.record("reviewer-1", 2)
-    throttle.record("reviewer-1", 1)
-    assert throttle.retry_after("reviewer-1") is None, "three of four renders spent"
+    await throttle.record("reviewer-1", 2)
+    await throttle.record("reviewer-1", 1)
+    assert await throttle.retry_after("reviewer-1") is None, "three of four renders spent"
 
-    throttle.record("reviewer-1", 1)
-    assert throttle.retry_after("reviewer-1") is not None
+    await throttle.record("reviewer-1", 1)
+    assert await throttle.retry_after("reviewer-1") is not None
 
 
 # --- the dynamic half of the prompt -----------------------------------------

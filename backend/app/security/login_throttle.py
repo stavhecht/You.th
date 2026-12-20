@@ -47,9 +47,13 @@ import hashlib
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import timedelta
-from typing import Protocol
+from typing import Any, Protocol
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.security import throttle_store
 
 logger = logging.getLogger(__name__)
 
@@ -115,28 +119,28 @@ class _KeyState:
 
 
 class LoginThrottle(Protocol):
-    """The seam. ``InMemoryLoginThrottle`` is what runs.
-
-    A Redis or Postgres implementation is a drop-in when the console runs on
-    more than one process — that is the honest limitation of the one below,
-    not a reason to pull the infrastructure forward now.
+    """The seam. ``InMemoryLoginThrottle`` runs in the compose deployment, one
+    API process; ``PostgresLoginThrottle`` in the serverless one, where every
+    Lambda container is a process of its own.
     """
 
-    def retry_after(self, *, ip: str, email: str) -> float | None:
+    async def retry_after(self, *, ip: str, email: str) -> float | None:
         """Seconds until this caller may try again, or None if allowed."""
         ...
 
-    def record_failure(self, *, ip: str, email: str) -> None: ...
+    async def record_failure(self, *, ip: str, email: str) -> None: ...
 
-    def record_success(self, *, ip: str, email: str) -> None: ...
+    async def record_success(self, *, ip: str, email: str) -> None: ...
 
 
 class InMemoryLoginThrottle:
     """Per-process counters in a dict.
 
-    Every method is synchronous and never awaits, so under a single event loop
-    each one is atomic and no lock is needed. Keep it that way: adding an
-    ``await`` inside would introduce a race that only shows up under load.
+    The async methods never await, so under a single event loop each one is
+    atomic and no lock is needed. Keep it that way: adding an ``await`` inside
+    would introduce a race that only shows up under load. The work is in the
+    synchronous ``_check``/``_fail``/``_succeed``, which ``PostgresLoginThrottle``
+    runs on state loaded from the database.
 
     Per-process is the real caveat. N uvicorn workers means N times the budget
     and a restart clears the state — neither matters with one local process,
@@ -163,7 +167,16 @@ class InMemoryLoginThrottle:
     def _keys(self, ip: str, email: str) -> tuple[tuple[str, str], tuple[str, str]]:
         return ("ip", ip), ("account", email)
 
-    def retry_after(self, *, ip: str, email: str) -> float | None:
+    async def retry_after(self, *, ip: str, email: str) -> float | None:
+        return self._check(ip=ip, email=email)
+
+    async def record_failure(self, *, ip: str, email: str) -> None:
+        self._fail(ip=ip, email=email)
+
+    async def record_success(self, *, ip: str, email: str) -> None:
+        self._succeed(ip=ip, email=email)
+
+    def _check(self, *, ip: str, email: str) -> float | None:
         """The longest block across both keys, or None.
 
         Checked before the user lookup and before any hashing, so a blocked
@@ -177,7 +190,7 @@ class InMemoryLoginThrottle:
         ]
         return max(waits) if waits else None
 
-    def record_failure(self, *, ip: str, email: str) -> None:
+    def _fail(self, *, ip: str, email: str) -> None:
         """Count one failed attempt against both keys.
 
         Called for an unknown email as well as a wrong password. Counting only
@@ -189,7 +202,7 @@ class InMemoryLoginThrottle:
         for key in self._keys(ip, email):
             self._register(key, now)
 
-    def record_success(self, *, ip: str, email: str) -> None:
+    def _succeed(self, *, ip: str, email: str) -> None:
         """Clear both keys.
 
         A correct password is proof the caller is not the attacker the counter
@@ -265,3 +278,72 @@ class InMemoryLoginThrottle:
                 "being tracked until entries expire",
                 len(self._state),
             )
+
+
+class PostgresLoginThrottle:
+    """Counters every API process shares, for the serverless deployment.
+
+    Runs ``InMemoryLoginThrottle``'s logic on a throwaway instance loaded with
+    the two keys' rows (``security/throttle_store.py``), so the budgets, ladder
+    and decay are the same code. On wall-clock time: a monotonic clock is per
+    machine, and these timestamps are read by every container.
+
+    Checked before the hash like the in-memory one; a check is one indexed read.
+    """
+
+    def __init__(
+        self,
+        scope: str,
+        factory: async_sessionmaker[AsyncSession],
+        ip_budget: Budget = IP_BUDGET,
+        account_budget: Budget = ACCOUNT_BUDGET,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._scope = scope
+        self._factory = factory
+        self._budgets = (ip_budget, account_budget)
+        self._clock = clock
+
+    async def retry_after(self, *, ip: str, email: str) -> float | None:
+        local, keys = self._local(ip, email)
+        async with self._factory() as session:
+            self._fill(local, await throttle_store.load(session, self._scope, keys, lock=False))
+        return local._check(ip=ip, email=email)
+
+    async def record_failure(self, *, ip: str, email: str) -> None:
+        await self._update(ip, email, InMemoryLoginThrottle._fail)
+
+    async def record_success(self, *, ip: str, email: str) -> None:
+        await self._update(ip, email, InMemoryLoginThrottle._succeed)
+
+    def _local(self, ip: str, email: str) -> tuple[InMemoryLoginThrottle, list[str]]:
+        local = InMemoryLoginThrottle(*self._budgets, clock=self._clock)
+        return local, [_row_key(key) for key in local._keys(ip, email)]
+
+    @staticmethod
+    def _fill(local: InMemoryLoginThrottle, stored: dict[str, dict[str, Any]]) -> None:
+        for row_key, state in stored.items():
+            kind, _, value = row_key.partition(":")
+            local._state[(kind, value)] = _KeyState(**state)
+
+    async def _update(
+        self, ip: str, email: str, apply: Callable[..., None]
+    ) -> None:
+        local, keys = self._local(ip, email)
+        async with self._factory() as session:
+            self._fill(local, await throttle_store.load(session, self._scope, keys, lock=True))
+            apply(local, ip=ip, email=email)
+            await throttle_store.save(
+                session,
+                self._scope,
+                {
+                    _row_key(key): asdict(state) if (state := local._state.get(key)) else None
+                    for key in local._keys(ip, email)
+                },
+            )
+            await session.commit()
+
+
+def _row_key(key: tuple[str, str]) -> str:
+    return f"{key[0]}:{key[1]}"

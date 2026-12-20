@@ -35,6 +35,18 @@ or move to the hosted path, which needs `ANTHROPIC_WORKSPACE_ID` (provider traps
   `build_anthropic_client` sends it as the `anthropic-workspace-id` header, the name the API
   overview documents; the SDK does not send it on its own. Unset, nothing is sent, and the
   400 surfaces as a permanent `LLMError` naming the header.
+- **`LLM_PROVIDER=bedrock` is the same Claude clients through Amazon Bedrock**
+  (2026-12-20, the serverless deployment). `factory.hosted_transport` builds
+  `AsyncAnthropicBedrockMantle` (the SDK's client for Claude in Amazon Bedrock, from
+  `anthropic[bedrock]`) and hands it to the `Anthropic*Client` classes, which take either
+  (`anthropic_client.Transport`). Authentication is the AWS credential chain (the task role);
+  model settings take Bedrock ids (`anthropic.claude-sonnet-5-5`), priced as the Anthropic
+  model they name (`qualified` strips the prefix: Bedrock's global-endpoint price; a regional
+  endpoint is ~10% more). **`LIGHT_MODEL`** (Haiku 5.5) runs the small labelling calls on any
+  hosted provider: triage, the reader, topic questions. Tested over a stubbed transport with
+  `skip_auth`; no Bedrock call has been made. **`EMBEDDING_PROVIDER=bedrock`** is Titan Text
+  Embeddings v2 at 1024 dimensions (`embeddings/bedrock.py`), so the switch is a re-embed,
+  not a migration; its retrieval quality is unmeasured.
 - **The hosted path is tested against stubbed HTTP, never a real call**
   (`tests/unit/test_anthropic_client.py`, 2026-12-03): the real `AsyncAnthropic` over an
   `httpx.MockTransport`, so request building and headers are the SDK's own. That suite found

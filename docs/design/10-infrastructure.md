@@ -31,19 +31,24 @@ What it deliberately leaves out is as much of the design as what it includes:
   them. §3.4b's point was that these are live article assets rather than a cache — the fix for
   which is to stop having a second place they can be lost from.
 
-**Target, designed for but not provisioned:**
+**Serverless target, written 2026-12-20 (`infra/terraform/`, not yet applied to an account):**
 
-| Local | Production |
+| Local | Serverless |
 |---|---|
-| Worker process | Step Functions state machine, one state per pipeline stage |
-| Manual `POST /pipeline/runs` | EventBridge schedule → Step Functions |
-| Stage function call | Lambda invoke (each stage is already a self-contained function) |
-| Local Postgres | RDS or Neon, pgvector extension enabled |
-| Local filesystem | S3 for card images and assets |
-| `.env` | Secrets Manager |
+| Worker process, polling | ECS Fargate task, `runner --drain`: started when work is queued, exits when the queue is empty |
+| API timer (`social/schedule.py`), n8n | EventBridge Scheduler: a tick every 5 minutes (`serverless/tick.py`) and a weekly research event |
+| uvicorn | Lambda through Mangum, behind an API Gateway HTTP API |
+| Local Postgres | RDS PostgreSQL 16 with pgvector |
+| Ollama / llama-server | Bedrock: Claude (articles on Sonnet, labelling on Haiku), Titan v2 embeddings |
+| Vite / Caddy | Amplify Hosting; the browser calls API Gateway directly |
+| In-process rate limits | `throttle_state` in Postgres |
+| `.env` | Terraform variables; Secrets Manager for the ECS tasks |
 
-The migration is a transport change because stages already communicate through a serialisable
-`PipelineContext` rather than shared memory. Retrieval fan-out becomes a Step Functions `Map`
-state. Long-running synthesis stays under Lambda's 15-minute ceiling comfortably.
-
-Not provisioned in this task. No Terraform, no CDK, no AWS account touched.
+**Per-stage Lambdas under Step Functions were the plan here, and were not built.** One task
+per batch of work keeps what the orchestrator guarantees as it is: it owns every
+transaction boundary, commits per stage, and recovers a dead worker by its heartbeat. A state
+machine of stage Lambdas would have to re-derive the no-double-execution guarantee, and
+synthesis calls run 12 minutes against Lambda's 15. The task costs only while it runs.
+Images stay in the database, so S3 is not needed. The details and the cost are in
+[infra/terraform/README.md](../../infra/terraform/README.md); what the setting changes in the
+code is in `backend/CLAUDE.md` ("Serverless deployment").

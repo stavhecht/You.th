@@ -16,6 +16,7 @@ invisible in a behavioural test — see the note in
 from __future__ import annotations
 
 import logging
+import time
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -32,6 +33,7 @@ from app.api.deps import (
     SessionDep,
     SettingsDep,
     SignupThrottleDep,
+    answer_in_equal_time,
     too_many_attempts,
 )
 from app.api.public.schemas import (
@@ -108,10 +110,10 @@ async def signup(
     Throttled before the password is hashed, like ``/login``. Every attempt
     counts, taken or not: a successful signup is what a bot repeats.
     """
-    retry_after = throttle.retry_after(ip=ip, email=payload.email)
+    retry_after = await throttle.retry_after(ip=ip, email=payload.email)
     if retry_after is not None:
         raise too_many_attempts(retry_after, "Too many attempts. Try again later.")
-    throttle.record_failure(ip=ip, email=payload.email)
+    await throttle.record_failure(ip=ip, email=payload.email)
 
     try:
         reader = await ReaderService(session).signup(
@@ -182,10 +184,10 @@ async def resend_verification(
 ) -> dict[str, str]:
     """Mail the link again. Shares the forgot-password budget: three an hour per
     address, because each press sends mail through the same account."""
-    retry_after = throttle.retry_after(ip=ip, email=reader.email)
+    retry_after = await throttle.retry_after(ip=ip, email=reader.email)
     if retry_after is not None:
         raise too_many_attempts(retry_after, "Too many attempts. Try again later.")
-    throttle.record_failure(ip=ip, email=reader.email)
+    await throttle.record_failure(ip=ip, email=reader.email)
     _mail_verification(await ReaderService(session).get(reader.id), settings, background)
     return {"status": "sent"}
 
@@ -200,7 +202,7 @@ async def login(
 ) -> ReaderTokenResponse:
     email = payload.email
 
-    retry_after = throttle.retry_after(ip=ip, email=email)
+    retry_after = await throttle.retry_after(ip=ip, email=email)
     if retry_after is not None:
         raise too_many_attempts(retry_after, "Too many attempts. Try again later.")
 
@@ -208,14 +210,14 @@ async def login(
 
     if reader is None:
         await equalise_timing()
-        throttle.record_failure(ip=ip, email=email)
+        await throttle.record_failure(ip=ip, email=email)
         raise _INVALID_CREDENTIALS
 
     if not await check_password(payload.password, reader.password_hash):
-        throttle.record_failure(ip=ip, email=email)
+        await throttle.record_failure(ip=ip, email=email)
         raise _INVALID_CREDENTIALS
 
-    throttle.record_success(ip=ip, email=email)
+    await throttle.record_success(ip=ip, email=email)
     token, expires_in = create_reader_token(
         reader.id, settings.jwt_secret, reader.password_hash
     )
@@ -248,7 +250,7 @@ async def google_sign_in(
     """
     if not settings.google_client_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Google sign-in is not set up")
-    retry_after = throttle.retry_after(ip=ip, email=ip)
+    retry_after = await throttle.retry_after(ip=ip, email=ip)
     if retry_after is not None:
         raise too_many_attempts(retry_after, "Too many attempts. Try again later.")
 
@@ -263,7 +265,7 @@ async def google_sign_in(
             "Google sign-in is unavailable right now. Try again, or use your password.",
         ) from None
     except AuthError:
-        throttle.record_failure(ip=ip, email=ip)
+        await throttle.record_failure(ip=ip, email=ip)
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Google sign-in did not work. Try again."
         ) from None
@@ -273,7 +275,7 @@ async def google_sign_in(
     except EmailAlreadyRegistered as exc:
         raise _conflict(exc) from None
 
-    throttle.record_success(ip=ip, email=ip)
+    await throttle.record_success(ip=ip, email=ip)
     token, expires_in = create_reader_token(
         reader.id, settings.jwt_secret, reader.password_hash
     )
@@ -309,10 +311,11 @@ async def forgot_password(
     send time cannot tell them apart either. Every request counts against the
     throttle, because every one can send mail.
     """
-    retry_after = throttle.retry_after(ip=ip, email=payload.email)
+    started = time.monotonic()
+    retry_after = await throttle.retry_after(ip=ip, email=payload.email)
     if retry_after is not None:
         raise too_many_attempts(retry_after, "Too many attempts. Try again later.")
-    throttle.record_failure(ip=ip, email=payload.email)
+    await throttle.record_failure(ip=ip, email=payload.email)
 
     reader = await ReaderService(session).by_email(payload.email)
     if reader is not None:
@@ -324,6 +327,7 @@ async def forgot_password(
             settings,
             "password reset email",
         )
+    answer_in_equal_time(background, settings, started)
     return {"status": "sent if the account exists"}
 
 
@@ -427,19 +431,19 @@ async def delete_me(
     route into an unthrottled password oracle for the account it belongs to —
     the one thing ``/login`` is built not to be.
     """
-    retry_after = throttle.retry_after(ip=ip, email=reader.email)
+    retry_after = await throttle.retry_after(ip=ip, email=reader.email)
     if retry_after is not None:
         raise too_many_attempts(retry_after, "Too many attempts. Try again later.")
 
     service = ReaderService(session)
     row = await service.get(reader.id)
     if not await check_password(payload.password, row.password_hash):
-        throttle.record_failure(ip=ip, email=reader.email)
+        await throttle.record_failure(ip=ip, email=reader.email)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="That password is not right."
         )
 
-    throttle.record_success(ip=ip, email=reader.email)
+    await throttle.record_success(ip=ip, email=reader.email)
     await service.delete_account(reader.id)
 
 

@@ -22,7 +22,7 @@ import httpx
 
 from app.config import Settings
 from app.llm.base import LLMError
-from app.llm.factory import build_generative_clients, llamacpp_chat
+from app.llm.factory import build_generative_clients, hosted_transport, llamacpp_chat
 from app.llm.ollama_client import build_ollama_client
 from app.research.contracts import PastTopic, ResearchConfig
 from app.research.evidence import EvidenceDeps
@@ -48,7 +48,7 @@ from app.research.trends.sources.gdelt import (
 )
 from app.research.trends.sources.rss import FeedStateStore, RssSource
 from app.research.trends.sources.youtube import YouTubeSource, detect_youtube_quota
-from app.research.triage import LlamaCppTriageClient, OllamaTriageClient
+from app.research.triage import HostedTriageClient, LlamaCppTriageClient, OllamaTriageClient
 from app.retrieval.factory import (
     build_europe_pmc_provider,
     build_pubmed_provider,
@@ -246,8 +246,7 @@ def build_research_deps(
     sources, unavailable = build_trend_sources(settings, http, config, feeds=feeds)
 
     # Triage runs on the local synthesis model (qwen2.5 by default, or Bonsai on
-    # llama-server). On the hosted path it is skipped and the raw phrases are
-    # used — one small call is not worth a second hosted integration.
+    # llama-server), or on a hosted provider's light model.
     triage: OllamaTriageClient | None = None
     provider = settings.llm_provider.lower()
     if provider == "ollama":
@@ -257,6 +256,8 @@ def build_research_deps(
         )
     elif provider == "llamacpp":
         triage = LlamaCppTriageClient(llamacpp_chat(settings))
+    elif (transport := hosted_transport(settings)) is not None:
+        triage = HostedTriageClient(transport, settings.light_model)
 
     embedder = None
     try:

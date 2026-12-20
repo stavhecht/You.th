@@ -5,31 +5,34 @@ orchestrator. Separate from the API process on purpose: a generation run takes
 minutes, and a request-scoped background task ties that lifetime to a web
 worker that may be recycled mid-run.
 
-Production path (DESIGN.md §10): this file goes away. EventBridge triggers a
-Step Functions execution, each stage becomes a Lambda, and the polling loop
-becomes the state machine. The orchestrator and the stages are unchanged —
-only this dispatch shell is local-only.
+The serverless deployment (infra/terraform) runs this same loop as an ECS task
+with ``--drain``: started when work is queued, it exits once nothing is left to
+claim. The orchestrator, heartbeat and stale sweep are unchanged. Per-stage
+Lambdas under Step Functions were the earlier plan, and are not needed: one task
+per batch keeps the orchestrator's transaction and heartbeat guarantees whole.
 
-Run with:  python -m app.pipeline.runner
+Run with:  python -m app.pipeline.runner          (compose: polls forever)
+           python -m app.pipeline.runner --drain  (serverless)
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import contextlib
 import logging
 import signal
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db import dispose_engine, get_session_factory
+from app.db import dispose_engine, get_engine, get_session_factory
 from app.domain.enums import ResearchRunStatus, RunStatus
 from app.domain.models import CollectionRun, PipelineRun, PipelineStageRun, ResearchRun
 from app.llm.factory import llamacpp_make_room
@@ -76,7 +79,11 @@ class PipelineWorker:
         max_attempts: int = 3,
         model_down: Callable[[], Awaitable[str | None]] | None = None,
         model_wait: float = 30.0,
+        drain: bool = False,
     ) -> None:
+        #: Exit when nothing is left to claim, instead of polling: the serverless
+        #: deployment starts this as an ECS task per batch of work.
+        self._drain = drain
         self._model_down = model_down
         self._model_wait = model_wait
         self._holding_for_model = False
@@ -143,6 +150,8 @@ class PipelineWorker:
                 continue
 
             if not available:
+                if self._drain:
+                    break  # the next tick starts a worker again
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._shutdown.wait(), timeout=self._model_wait)
                 continue
@@ -155,6 +164,8 @@ class PipelineWorker:
                 )
                 run = None
             if run is None:
+                if self._drain:
+                    break
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(
                         self._shutdown.wait(), timeout=self._poll_interval
@@ -553,7 +564,53 @@ class PipelineWorker:
             await session.commit()
 
 
-async def main() -> None:
+#: ``pg_try_advisory_lock`` key held by a draining worker for its whole life.
+WORKER_LOCK_KEY = 0x796F757468  # "youth"
+
+
+async def has_pending_work(session: AsyncSession, now: datetime) -> bool:
+    """Anything a worker should start for: queued work of any kind, or a row
+    still marked running, which only a worker's stale sweep can recover."""
+    for query in (
+        select(ResearchRun.id).where(
+            ResearchRun.status.in_((ResearchRunStatus.QUEUED, ResearchRunStatus.RUNNING))
+        ),
+        select(CollectionRun.id).where(CollectionRun.status.in_(("queued", "running"))),
+        select(PipelineRun.id).where(
+            or_(and_(*_claimable(now)), PipelineRun.status == RunStatus.RUNNING)
+        ),
+    ):
+        if (await session.execute(query.limit(1))).first() is not None:
+            return True
+    return False
+
+
+@contextlib.asynccontextmanager
+async def sole_worker() -> AsyncIterator[bool]:
+    """True while this process holds the worker lock; False if another does.
+
+    The serverless deployment can start two workers at once (the tick and a
+    queued run racing). One process running one thing at a time is what keeps
+    the NCBI throttle's budget true, so the second exits. A session-level lock
+    on a connection of its own: it outlives the commit below, which keeps the
+    connection from idling in a transaction for the worker's whole run, and
+    Postgres releases it if the task dies; otherwise it is released on exit.
+    """
+    async with get_engine().connect() as conn:
+        lock = text("SELECT pg_try_advisory_lock(:key)")
+        held = bool(await conn.scalar(lock, {"key": WORKER_LOCK_KEY}))
+        await conn.commit()
+        try:
+            yield held
+        finally:
+            # Explicit: a pooled connection goes back to the pool, lock and all.
+            if held:
+                unlock = text("SELECT pg_advisory_unlock(:key)")
+                await conn.execute(unlock, {"key": WORKER_LOCK_KEY})
+                await conn.commit()
+
+
+async def main(drain: bool = False) -> None:
     configure_logging(logging.INFO)
     settings = get_settings()
     worker = PipelineWorker(
@@ -563,6 +620,7 @@ async def main() -> None:
         sweep_interval=settings.worker_sweep_interval_seconds,
         max_attempts=settings.pipeline_max_attempts,
         model_down=partial(model_down, settings, make_room=llamacpp_make_room(settings)),
+        drain=drain,
     )
 
     loop = asyncio.get_running_loop()
@@ -570,10 +628,23 @@ async def main() -> None:
         loop.add_signal_handler(sig, worker.request_shutdown)
 
     try:
-        await worker.run_forever()
+        if not drain:
+            await worker.run_forever()
+            return
+        async with sole_worker() as held:
+            if not held:
+                logger.info("another worker holds the lock; exiting")
+                return
+            await worker.run_forever()
     finally:
         await dispose_engine()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description="The pipeline worker.")
+    parser.add_argument(
+        "--drain",
+        action="store_true",
+        help="exit when nothing is left to claim (the serverless deployment's ECS task)",
+    )
+    asyncio.run(main(drain=parser.parse_args().drain))

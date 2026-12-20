@@ -144,7 +144,7 @@ def test_a_blocked_caller_gets_a_429_with_retry_after(
     import app.api.deps as deps
 
     class _Blocked:
-        def retry_after(self, **_: Any) -> float:
+        async def retry_after(self, **_: Any) -> float:
             return 0.4  # under a second still says "1", never "0"
 
     app = create_app()

@@ -136,10 +136,13 @@ async def test_only_a_signed_in_reader_can_suggest_a_topic_and_it_is_sent_as_the
 
     monkeypatch.setattr(contact_api, "notify_editors", _no_email)
     counted: list[str] = []
-    allow = SimpleNamespace(
-        retry_after=lambda **_: None,
-        record_failure=lambda *, ip, email: counted.append(email),
-    )
+    async def _allowed(**_: Any) -> None:
+        return None
+
+    async def _count(*, ip: str, email: str) -> None:
+        counted.append(email)
+
+    allow = SimpleNamespace(retry_after=_allowed, record_failure=_count)
     signed_in: list[AuthenticatedReader | None] = [None]
     app = create_app()
     app.dependency_overrides[deps.get_session] = _session

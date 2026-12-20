@@ -8,8 +8,10 @@ providers is an env var:
     LLM_PROVIDER=ollama      # local, free; the current default
     LLM_PROVIDER=anthropic   # hosted Claude; what real deployment runs
     LLM_PROVIDER=llamacpp    # local llama-server (Ternary-Bonsai-2-27B)
+    LLM_PROVIDER=bedrock     # the same Claude clients through Amazon Bedrock
+                             # (the serverless deployment, infra/terraform)
 
-All three paths stay live and both are exercised by the same call sites. The
+All four paths stay live and both are exercised by the same call sites. The
 Anthropic client is not commented-out code waiting to be revived — it is one
 setting away, which is the point.
 """
@@ -23,7 +25,9 @@ from app.llm.anthropic_client import (
     AnthropicAppraisalClient,
     AnthropicExtractionClient,
     AnthropicSynthesisClient,
+    Transport,
     build_anthropic_client,
+    build_bedrock_client,
 )
 from app.llm.base import AppraisalClient, ExtractionClient, LLMError, SynthesisClient
 from app.llm.llamacpp_client import (
@@ -83,26 +87,41 @@ def build_generative_clients(
         )
         return LlamaCppExtractionClient(chat), LlamaCppSynthesisClient(chat)
 
-    if name == "anthropic":
-        if not settings.anthropic_api_key:
-            raise LLMError("ANTHROPIC_API_KEY is not set (llm_provider='anthropic')")
-        anthropic_client = build_anthropic_client(
-            settings.anthropic_api_key, settings.anthropic_workspace_id
-        )
+    transport = hosted_transport(settings)
+    if transport is not None:
         logger.info(
-            "generative provider: anthropic (extraction=%s, synthesis=%s)",
+            "generative provider: %s (extraction=%s, synthesis=%s)",
+            name,
             settings.extraction_model,
             settings.synthesis_model,
         )
         return (
-            AnthropicExtractionClient(anthropic_client, settings.extraction_model),
-            AnthropicSynthesisClient(anthropic_client, settings.synthesis_model),
+            AnthropicExtractionClient(transport, settings.extraction_model),
+            AnthropicSynthesisClient(transport, settings.synthesis_model),
         )
 
     raise LLMError(
         f"unknown llm_provider {settings.llm_provider!r}; "
-        "expected 'ollama', 'anthropic' or 'llamacpp'"
+        "expected 'ollama', 'anthropic', 'bedrock' or 'llamacpp'"
     )
+
+
+def hosted_transport(settings: Settings) -> Transport | None:
+    """Claude from Anthropic or through Bedrock; None for a local provider.
+
+    Raises:
+        LLMError: llm_provider='anthropic' with no API key.
+    """
+    name = settings.llm_provider.lower()
+    if name == "anthropic":
+        if not settings.anthropic_api_key:
+            raise LLMError("ANTHROPIC_API_KEY is not set (llm_provider='anthropic')")
+        return build_anthropic_client(
+            settings.anthropic_api_key, settings.anthropic_workspace_id
+        )
+    if name == "bedrock":
+        return build_bedrock_client(settings.aws_region)
+    return None
 
 
 def build_appraisal_client(settings: Settings) -> AppraisalClient:
@@ -127,25 +146,19 @@ def build_appraisal_client(settings: Settings) -> AppraisalClient:
             model,
         )
 
-    if name == "anthropic":
-        if not settings.anthropic_api_key:
-            raise LLMError("ANTHROPIC_API_KEY is not set (llm_provider='anthropic')")
-        model = settings.appraisal_model or settings.synthesis_model
-        logger.info("appraisal: anthropic (%s)", model)
-        return AnthropicAppraisalClient(
-            build_anthropic_client(
-                settings.anthropic_api_key, settings.anthropic_workspace_id
-            ),
-            model,
-        )
-
     if name == "llamacpp":
         logger.info("appraisal: llama-server (%s)", settings.llamacpp_model)
         return LlamaCppAppraisalClient(llamacpp_chat(settings))
 
+    transport = hosted_transport(settings)
+    if transport is not None:
+        model = settings.appraisal_model or settings.synthesis_model
+        logger.info("appraisal: %s (%s)", name, model)
+        return AnthropicAppraisalClient(transport, model)
+
     raise LLMError(
         f"unknown llm_provider {settings.llm_provider!r}; "
-        "expected 'ollama', 'anthropic' or 'llamacpp'"
+        "expected 'ollama', 'anthropic', 'bedrock' or 'llamacpp'"
     )
 
 

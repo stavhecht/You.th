@@ -33,6 +33,9 @@ python -m scripts.reembed_sources             # after any EMBEDDING_PROVIDER / m
                                               # chunk-size change
 python -m scripts.prune_media                 # stored images no article references
                                               # (7-day grace); Regenerate orphans them
+python -m scripts.prune_contacts --days N    # contact messages older than the privacy
+                                              # page's retention period; the Gmail copies
+                                              # are deleted by hand
 python -m scripts.privacy_request --email a@b.c   # access/erasure request for someone
                                               # without a usable account; counts only by
                                               # default, --export f.json, --erase --apply.

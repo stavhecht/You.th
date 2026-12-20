@@ -57,7 +57,7 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   `retrieval/throttle.py` it rejects instead of sleeping — a delay only slows a client that
   chooses to wait, which is the honest user and not the attacker.
 
-- **Five things prune themselves, one does not.** Measured 2026-09-30, the schema was lean —
+- **Five things prune themselves, two do not.** Measured 2026-09-30, the schema was lean —
   almost every column is read — but three tables grew without bound, and the trend search
   (2026-10-12) added a fourth. Now:
   - A succeeded MeSH scan deletes ledger rows older than
@@ -80,6 +80,9 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   - Orphaned images do **not** prune themselves. Every Regenerate orphans the old frames, so
     run `scripts.prune_media`. It deletes only what no article column mentions, after a grace
     period.
+  - Contact messages do **not** prune themselves either (2026-12-20). Run
+    `scripts.prune_contacts --days N` with N the period the privacy page states; it has no
+    default for that reason, counts age from arrival, and cannot reach the Gmail copies.
 - **`RESEARCH_TRIGGER_TOKEN` must be the same for the backend and n8n**, and it lives in the
   repo-root `.env`. Unset, `/api/automation/*` answers 404 throughout, so n8n cannot start a
   run and nothing is exposed. It must be 32+ characters (validator). The n8n container gets

@@ -57,7 +57,7 @@ DESIGN.md §4b has the design. What to know when editing:
 - **`research/trends/` must not import science or generation code.** `test_trend_scope.py`
   checks direct imports (PubMed, Europe PMC, the query builder, the pipeline, `domain.contracts`,
   `evidence.py`); transitive ones are allowed, since the throttle imports retrieval's base types.
-- **The trend score (`trends/scoring.py`, `trend-v1`) is pure and reproducible.**
+- **The trend score (`trends/scoring.py`, `trend-v2` since 2026-12-20) is pure and reproducible.**
   `score_from_metrics(TopicMetrics, weights)` reads nothing else, and both are stored on the
   candidate, so a stored score can be recomputed. Weights are integers summing to 100
   (validator), so "60% measured" is exactly 0.6, never 0.6000000001 short.
@@ -196,6 +196,15 @@ DESIGN.md §4b has the design. What to know when editing:
     losing coverage as if the source had failed; correct, but it changed nothing in that
     run. `pageview_level` lifts high-traffic generic articles a place or two; it buys no
     count (same ranked set without it), and GLP-1 is the case for keeping it.
+  - *Step 3, Currents news* (2026-12-21, free key): **15 ranked**, 5 shortlisted. News
+    measured outlet coverage for all 15 enriched topics and gave a growth reading to 12. But
+    9 of those readings were 0 articles against 0: Currents' keyword search is loose and
+    none of what it returned named the subject, and 0/0 scored "flat", a measured reading;
+    it was the only reading for 3 ("Back pain and recovery", "Health benefits of exercise",
+    "Early detection of health issues"). So the RSS minimum moved into scoring for every
+    count (`contracts.MIN_GROWTH_MENTIONS`, `scoring.compared`, both the growth score and the
+    earlier-period check) and the version went to **`trend-v2`**. Re-scored offline, that
+    run ranks 12: exactly those three drop.
   - **The quality gap is now subjects, not sources.** Step 2's leaders ("back", "drug",
     "disease") lead with Wikipedia off too: triage marked one-word category subjects
     specific (`metrics._VAGUE_SUBJECTS` lacks them).

@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 
 from app.research.normalize import WELLNESS_TERMS, normalize_query, query_key, singular
 from app.research.trends.contracts import (
+    MIN_GROWTH_MENTIONS,
     REPORTING_TYPES,
     DailySeries,
     HistoryMetrics,
@@ -41,9 +42,6 @@ from app.research.trends.contracts import (
 
 #: The discovery source whose entries carry the growth reading in ``feed_counts``.
 FEED_SOURCE = "rss"
-#: Feed mentions across both windows below which there is no growth reading: measured
-#: 2026-12-20, one article against none read "emerging" on the desk.
-MIN_FEED_MENTIONS = 3
 #: Fewer earlier windows than this and there is no baseline, only a number.
 MIN_BASELINE_WINDOWS = 2
 _QUESTION_START = re.compile(
@@ -152,7 +150,7 @@ def feed_counts(
     Only feeds that reach back past the earlier window count, and both windows
     are counted the same way (``mentions_subject``, one per URL), so a quiet
     week and a feed too short to show one never look alike. ``None`` when no
-    feed reaches back, or the subject has fewer than ``MIN_FEED_MENTIONS`` in
+    feed reaches back, or the subject has fewer than ``MIN_GROWTH_MENTIONS`` in
     the two windows together: one article against none is not a rise.
     """
     if not subject.strip():
@@ -168,7 +166,7 @@ def feed_counts(
             (recent if when >= window_start else previous).add(
                 item.canonical_url or item.url or item.title
             )
-    if len(recent) + len(previous) < MIN_FEED_MENTIONS:
+    if len(recent) + len(previous) < MIN_GROWTH_MENTIONS:
         return None
     return WindowCounts(source=FEED_SOURCE, recent=len(recent), previous=len(previous))
 

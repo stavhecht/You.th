@@ -33,7 +33,12 @@ from app.research.categories import Category
 
 #: Bump when anything in ``trends/scoring.py`` changes what a score means, so
 #: stored scores from different formulas are never compared as if they were one.
-TREND_SCORING_VERSION = "trend-v1"
+#: trend-v2 (2026-12-20): count growth needs ``MIN_GROWTH_MENTIONS``; RSS growth, Wikipedia.
+TREND_SCORING_VERSION = "trend-v2"
+#: Items across both windows below which a count comparison is no reading: one article
+#: against none read "emerging", and a search that found nothing either week read "flat"
+#: (measured 2026-12-20, RSS and Currents).
+MIN_GROWTH_MENTIONS = 3
 
 
 class SourceType(StrEnum):

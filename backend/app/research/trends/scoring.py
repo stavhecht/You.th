@@ -44,12 +44,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from app.research.trends.contracts import (
+    MIN_GROWTH_MENTIONS,
     TREND_SCORING_VERSION,
     Confidence,
     DimensionScore,
     TopicMetrics,
     TrendScores,
     TrendStatus,
+    WindowCounts,
 )
 
 MOMENTUM = "momentum"
@@ -145,11 +147,14 @@ def pageview_growth(m: TopicMetrics) -> float | None:
     return count_growth(v.recent, v.baseline)
 
 
+def compared(c: WindowCounts) -> bool:
+    """Both windows known, with enough items between them to call a change."""
+    return c.previous is not None and c.recent + c.previous >= MIN_GROWTH_MENTIONS
+
+
 def news_count_growth(m: TopicMetrics) -> float | None:
-    """Mean growth over the news searches whose earlier window is known."""
-    values = [
-        count_growth(c.recent, c.previous) for c in m.news_counts if c.previous is not None
-    ]
+    """Mean growth over the news searches that ``compared`` two windows."""
+    values = [count_growth(c.recent, c.previous or 0) for c in m.news_counts if compared(c)]
     return statistics.fmean(values) if values else None
 
 
@@ -398,7 +403,7 @@ def baselined(metrics: TopicMetrics) -> bool:
             ),
             metrics.news_volume is not None and metrics.news_volume.baseline is not None,
             metrics.pageviews is not None and metrics.pageviews.baseline is not None,
-            any(c.previous is not None for c in metrics.news_counts),
+            any(compared(c) for c in metrics.news_counts),
             metrics.video is not None and metrics.video.previous_uploads is not None,
             metrics.history is not None and metrics.history.previous_stories is not None,
         )

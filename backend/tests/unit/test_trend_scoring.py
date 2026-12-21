@@ -375,3 +375,18 @@ def test_views_without_a_baseline_are_unmeasured() -> None:
     assert scoring.score_from_metrics(m, WEIGHTS, min_data_coverage=0.0).insufficient == (
         "no momentum signal could be measured"
     )
+
+
+def test_a_search_that_found_nothing_either_week_is_no_growth_reading() -> None:
+    nothing = _metrics(
+        applicable=["news_counts"], search=None, news_volume=None,
+        news_counts=[WindowCounts(source="news", recent=0, previous=0)],
+    )
+    scores = scoring.score_from_metrics(nothing, WEIGHTS, min_data_coverage=0.0)
+    assert scores.insufficient == "no momentum signal could be measured"  # not "flat"
+    assert scoring.trend_status(nothing, scores) is TrendStatus.PRELIMINARY
+
+    enough = nothing.model_copy(
+        update={"news_counts": [WindowCounts(source="news", recent=2, previous=1)]}
+    )
+    assert scoring.news_count_growth(enough) is not None

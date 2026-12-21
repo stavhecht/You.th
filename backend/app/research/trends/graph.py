@@ -405,8 +405,6 @@ class TrendSearchNodes:
                 failed = note.startswith("triage failed")
                 state.provider("triage").status = "failed" if failed else "partial"
                 state.provider("triage").detail = note
-        for candidate in [c for c in candidates if c.live][config.max_candidates :]:
-            candidate.discard("beyond the candidate cap")
         ignored = cluster.attribute(candidates, grouped.query_items)
         seed_keys = frozenset(normalize.query_key(seed) for seed, _ in seeds)
         for candidate in candidates:
@@ -420,6 +418,9 @@ class TrendSearchNodes:
                 candidate.discard(
                     f"too broad for one article: {candidate.subject!r} names a category"
                 )
+        # After the filters, so a discarded topic never holds a slot a specific one needed.
+        for candidate in [c for c in candidates if c.live][config.max_candidates :]:
+            candidate.discard("beyond the candidate cap")
         self._attribute_mentions(state, candidates)
         self._rising(state, candidates)
         state.candidates = candidates

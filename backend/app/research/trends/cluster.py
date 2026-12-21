@@ -194,23 +194,62 @@ def attribute(candidates: list[CandidateTopic], query_items: dict[str, set[int]]
     return ignored
 
 
+#: Words that name no thing an article could be about, in a subject or an outcome.
+#: Not ``GENERIC_WORDS``, which also picks search phrases and holds organs: "heart"
+#: qualifies "heart disease", while "health" qualifies nothing. Measured 2026-12-20/21,
+#: production-mode runs ranked "disease", "drug", "back", "treatment", "health care",
+#: "women's health", "health screening" and "fitness community" in their top ten.
+EMPTY_WORDS = frozenset(
+    {
+        "health", "healthy", "wellness", "wellbeing", "fitness", "nutrition", "nutritional",
+        "diet", "dietary", "exercise", "lifestyle", "mental", "physical", "medical",
+        "medicine", "clinical", "disease", "illness", "condition", "disorder", "drug",
+        "medication", "treatment", "therapy", "care", "issue", "problem", "risk", "benefit",
+        "effect", "habit", "routine", "option", "management", "prevention", "detection",
+        "screening", "symptom", "sign", "support", "community", "challenge", "goal",
+        "strategy", "plan", "practice", "change", "factor", "outcome", "trend", "research",
+        "study", "back", "eye", "gut",
+        # outcomes that promise without naming: "risk reduction", "health improvement"
+        "relief", "improvement", "reduction", "reduced", "reduce", "lower", "better",
+        "increase", "boost", "early", "intervention", "motivation", "connection", "social",
+    }
+)
+#: Who, not what: empty in a subject ("women's health"), an angle in an outcome
+#: ("protein for older adults").
+_AUDIENCE_WORDS = frozenset(
+    {"people", "women", "woman", "men", "man", "adult", "older", "kid", "child", "children",
+     "teen", "s"}
+)
+
+
 def too_broad(candidate: CandidateTopic, seed_keys: frozenset[str]) -> bool:
-    """A bare subject that names a category ("protein", "weight loss") is no article.
+    """A subject that names a category ("protein", "disease") is no article.
 
     The rule the raw queries already follow (a seed's own word is the
     category, not a trend in it), applied to what triage named: measured
     2026-10-12, "protein", "strength training" and "weight loss" were ranked.
-    An outcome makes it an angle ("protein for older adults"), which is kept.
+    An outcome makes it an angle ("protein for older adults"), but only an
+    outcome that names something: "disease" for "health conditions" and
+    "back" for "nutrition" were ranked first on 2026-12-20/21.
     """
-    if candidate.outcome.strip():
+    outcome = candidate.outcome.strip()
+    # A generic outcome is still an angle ("creatine" for "sleep"); an empty one is not.
+    if outcome and not _all_in(outcome, EMPTY_WORDS):
         return False
     if query_key(candidate.subject) in seed_keys:
         return True
-    words = normalize_query(candidate.subject).split()
-    return bool(words) and all(
-        singular(word) in GENERIC_WORDS or word in GENERIC_WORDS or word in _FILLER
-        for word in words
+    return _all_in(candidate.subject, GENERIC_WORDS) or _all_in(
+        candidate.subject, EMPTY_WORDS | _AUDIENCE_WORDS
     )
+
+
+def _all_in(text: str, vocabulary: frozenset[str]) -> bool:
+    """No content word of ``text`` is outside ``vocabulary``: no word names a thing.
+
+    Filler alone ("tips", "best guide") names nothing either.
+    """
+    words = [w for w in normalize_query(text).split() if w not in _FILLER]
+    return all(singular(w) in vocabulary or w in vocabulary for w in words)
 
 
 def _words(text: str) -> set[str]:

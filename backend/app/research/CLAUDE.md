@@ -205,9 +205,24 @@ DESIGN.md §4b has the design. What to know when editing:
     count (`contracts.MIN_GROWTH_MENTIONS`, `scoring.compared`, both the growth score and the
     earlier-period check) and the version went to **`trend-v2`**. Re-scored offline, that
     run ranks 12: exactly those three drop.
-  - **The quality gap is now subjects, not sources.** Step 2's leaders ("back", "drug",
-    "disease") lead with Wikipedia off too: triage marked one-word category subjects
-    specific (`metrics._VAGUE_SUBJECTS` lacks them).
+  - *Step 4, category subjects discarded* (2026-12-21): steps 2 and 3 were led by
+    "Disease and health conditions", "Drug therapy…", "Women's health", "Preventive health
+    care" — the same with Wikipedia off, so subjects, not sources. `cluster.too_broad` had
+    two holes: **any** outcome rescued a subject ("disease" for "health conditions", "diet"
+    for "risk reduction"), and its word list (`phrases.GENERIC_WORDS`) lacks category words
+    — which cannot go there, since that list also picks search phrases and holds organs
+    ("heart" must keep qualifying "heart disease"). Now `cluster.EMPTY_WORDS` (words that
+    name nothing: disease, drug, treatment, care, screening, community, "risk reduction"…)
+    sits beside it: a subject is too broad when every word is generic, or every word is
+    empty or an audience ("women's health"), or it is filler alone ("tips"); an outcome
+    rescues only when some word is not empty, so a *generic* outcome still does ("creatine"
+    for "sleep" — the graph tests caught that one). Discarded before enrichment and before the candidate cap (moved after the
+    filters the same day, `test_a_broad_topic_never_holds_a_candidate_cap_slot`), so the
+    slots go to specific topics. Against all 52 topics ranked across that day's runs: 16
+    discarded, all categories; 36 kept, every topic the dev run ranked among them.
+    `metrics._VAGUE_SUBJECTS` (the score's `specific_subject`) is an older, narrower list
+    that now disagrees ("disease" passes it); harmless while broad topics never reach
+    scoring, but merge the two before tuning either.
   Attribute a gain per sub-signal (`--candidates`, offline `score_from_metrics`), never by
   totals across runs: GDELT and the feeds change hour to hour.
 - **pytrends is archived and its `retries=` option crashes under urllib3 2**

@@ -638,6 +638,23 @@ async def test_a_viral_topic_without_literature_is_never_proposed() -> None:
     assert (viral.discard_reason or "").startswith("evidence limited")
 
 
+async def test_a_broad_topic_never_holds_a_candidate_cap_slot() -> None:
+    """The cap counts only topics that passed the filters: broad ones rising
+    fastest used to fill it, then be discarded, pushing specific ones out."""
+    broad = [
+        Topic("disease", "health conditions", "disease health conditions", rising=9000),
+        Topic("health care", "prevention", "health care prevention", rising=8000),
+        Topic("drug", "health improvement", "drug health improvement", rising=7000),
+    ]
+    world = World(topics=broad + list(TOPICS))
+    state = await _run(world, _state(research_max_candidates=6), evidence=False)
+    reasons = {c.subject: c.discard_reason or "" for c in state.candidates}
+    for topic in broad:
+        assert reasons.get(topic.subject, "").startswith("too broad"), reasons
+    for topic in TOPICS:
+        assert "candidate cap" not in reasons.get(topic.subject, ""), reasons
+
+
 async def test_a_non_wellness_trend_is_kept_as_discarded_with_its_reason() -> None:
     state = await _run()
     celebrity = _by_subject(state, "taylor swift")

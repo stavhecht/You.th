@@ -45,6 +45,40 @@ def test_a_bare_category_is_too_broad_and_an_angle_is_not() -> None:
     assert not too_broad(_candidate("heart attack"), seeds)
 
 
+def test_an_outcome_that_names_nothing_does_not_rescue_a_category() -> None:
+    """Measured 2026-12-20/21: these led production-mode rankings."""
+    for subject, outcome in [
+        ("disease", ""),
+        ("disease", "health conditions"),
+        ("drug", "health improvement"),
+        ("treatment", "health improvement"),
+        ("health care", "prevention"),
+        ("women's health", ""),
+        ("health screening", "early detection"),
+        ("diet", "risk reduction"),
+        ("fitness community", "connection"),
+        ("fitness challenge", "motivation"),
+        ("tips", ""),  # filler alone
+        ("disease", "tips"),  # filler does not rescue
+    ]:
+        assert too_broad(_candidate(subject, outcome), frozenset()), (subject, outcome)
+
+
+def test_a_named_thing_stays_whatever_its_outcome() -> None:
+    for subject, outcome in [
+        ("heart disease", "prevention"),  # "heart" qualifies "disease"; "health" never does
+        ("type 2 diabetes", "management"),
+        ("menopause", ""),
+        ("testosterone", "fertility"),
+        ("gut microbiome", "health"),
+        ("cognitive decline", "early detection"),
+        ("vitamin d", ""),
+        ("exercise", "dementia risk reduction"),  # a broad subject, a named outcome
+        ("back", "pain relief"),
+    ]:
+        assert not too_broad(_candidate(subject, outcome), frozenset()), (subject, outcome)
+
+
 def test_products_and_shops_are_shopping_intent() -> None:
     assert is_not_a_topic("running shoes")
     assert is_not_a_topic("supplement store near me")

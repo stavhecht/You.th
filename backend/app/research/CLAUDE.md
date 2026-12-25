@@ -234,14 +234,14 @@ DESIGN.md §4b has the design. What to know when editing:
   - *Step 5, a model review of the topics: **on*** (2026-12-25).
     `research/review.py` shows the model every live topic in one list and takes a verdict
     each. The owner's rule: one specific subject is clear, however broad its outcome
-    ("Running performance"). `evaluation/review_cases.jsonl` has 90 labelled topics from the
-    2026-12-21 runs, 48 good, 42 not; the owner set seven of the labels and has not reviewed
-    every one. Bonsai, 2-5 min a call:
+    ("Running performance"). `evaluation/review_cases.jsonl` has 91 labelled topics from the
+    2026-12-21 runs, 48 good, 43 not; the owner set seven of the labels and has not reviewed
+    every one. Bonsai, 2-5 min a call, 11 when the Mac was short of memory:
 
     | | right | good refused | vague accepted |
     |---|---|---|---|
-    | word lists alone | 66 | 1 | 23 |
-    | lists, then review | 81 | 4 | 5 |
+    | word lists alone | 66 | 1 | 24 |
+    | lists, then review | 81 | 4 | 6 |
 
     **The limit (owner, 2026-12-25), on "lists, then review": at most 5 good topics refused,
     and clearly fewer vague ones accepted than the lists alone.** Run
@@ -250,15 +250,18 @@ DESIGN.md §4b has the design. What to know when editing:
     labels' first 88. The verdict on a vague topic depends on the list around it: "Changes in
     fitness and vision" was refused among six topics and kept among two. The prompt was
     written after reading the misses on this set, so a live run is the fairer test.
-    **No "two topics" verdict** (removed 2026-12-25). With it: 77 right, 5 good refused, 8
-    vague accepted, and on that day's 31 live topics (no GDELT) it refused two the owner
-    calls clear, "Muscle loss and building in aging" (ranked 3rd) and "Cannabis and
-    Weight-Loss Drugs". Without it both are kept. The cost: a joined topic ("Blood pressure
-    and cholesterol risks", the only one labelled) gets through. Ignoring the verdict in code
-    but leaving it in the prompt scored worse (76, 5, 9). **Watch `same_as`**: it keeps the
-    earlier topic in the list, not the better ranked, and dropped "Reduce Inflammation" (2nd)
-    for "gut health for reducing inflammation" (7th). Measured on Bonsai only, not on the
-    hosted light model. To switch the review off, drop `review=triage` in `build_research_deps`.
+    **No "two topics" verdict** (removed 2026-12-25). On the first 90 topics it scored 77
+    right, 5 good refused, 8 vague accepted, against 81, 4, 5 without, and on that day's 31
+    live topics (no GDELT) it refused two the owner calls clear, "Muscle loss and building
+    in aging" (ranked 3rd) and "Cannabis and Weight-Loss Drugs". Without it both are kept.
+    The cost: joined topics get through, both labelled ones ("Blood pressure and cholesterol
+    risks", "Improving fitness and dementia support"). Ignoring the verdict in code but
+    leaving it in the prompt scored worse (76, 5, 9). **Watch `same_as`**: it keeps the
+    earlier topic in the list, not the better ranked, and dropped "Reduce Inflammation"
+    (2nd) for "gut health for reducing inflammation" (7th). Removing it too was measured and
+    rejected: 79 right, 6 good refused, 6 vague accepted, and "Reduce Inflammation" was then
+    refused as too broad. Measured on Bonsai only, not on the hosted light model. To switch
+    the review off, drop `review=triage` in `build_research_deps`.
   Attribute a gain per sub-signal (`--candidates`, offline `score_from_metrics`), never by
   totals across runs: GDELT and the feeds change hour to hour.
 - **pytrends is archived and its `retries=` option crashes under urllib3 2**

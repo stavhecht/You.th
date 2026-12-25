@@ -2,11 +2,11 @@
 
 Triage reads query groups 25 at a time, and the word lists after it
 (``cluster.too_broad``) can only refuse words someone thought of. Measured
-2026-12-21, topics like "Changes in fitness and vision" (outcome "understanding
-changes") and "Improving fitness and dementia support" reached the shortlist and
-took category slots from specific ones. This call shows the model every live
-topic together, where a vague one stands out against the rest, and
-asks one verdict per topic.
+2026-12-21, topics like "Healthy habits" (outcome "longevity") reached the ranking
+and took category slots from specific ones. This call shows the model every live
+topic together, where a vague one stands out against the rest, and asks one
+verdict per topic. It does not refuse two subjects joined in one topic
+("Improving fitness and dementia support"): asked to, it refused clear ones.
 
 It gives verdicts only: it never renames a topic or moves its queries, because
 a topic's supporting items are matched by the words of its subject and outcome.

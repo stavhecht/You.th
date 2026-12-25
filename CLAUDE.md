@@ -90,7 +90,7 @@ python -m evaluation.question_check      # the topic-question meaning check on 3
                                          # (topic, question) pairs, against the word check it
                                          # replaced; ~2.5 min, real model calls
 python -m evaluation.review_check        # the topic review (see research/CLAUDE.md, step 5)
-                                         # on 90 labelled topics, against the word lists;
+                                         # on 91 labelled topics, against the word lists;
                                          # ~10 min on Bonsai, real model calls
 
 # frontend, from frontend/

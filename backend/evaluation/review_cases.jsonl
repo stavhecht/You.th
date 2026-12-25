@@ -88,3 +88,4 @@
 {"run": "dev-2026-12-21", "topic": "Estrogen cream", "subject": "estrogen cream", "outcome": "skin care", "category": "supplements", "label": "keep"}
 {"run": "step4-2026-12-21", "topic": "Changes in fitness and vision", "subject": "vision", "outcome": "understanding changes", "category": "preventive_health", "label": "too_broad", "note": "the review was built to refuse this one"}
 {"run": "step4-2026-12-21", "topic": "Healthy habits", "subject": "habits", "outcome": "longevity", "category": "wellness", "label": "too_broad", "note": "the review was built to refuse this one"}
+{"run": "step4-2026-12-21", "topic": "Improving fitness and dementia support", "subject": "dementia", "outcome": "better support", "category": "preventive_health", "label": "two_topics", "note": "two subjects; kept since the review lost its two-topics verdict"}

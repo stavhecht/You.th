@@ -4,8 +4,9 @@
 
 ``review_cases.jsonl`` holds the live topics of real trend runs after triage,
 one line each, in the order the run had them, labelled by whether each is one
-article (``keep``) or not (``too_broad``, ``two_topics``, ``same_as``). The
-last run holds only the two vague topics the review was built to refuse. Each
+article (``keep``) or not (``too_broad``, ``two_topics``, ``same_as``; the
+review itself has no two-topics verdict, ``research/CLAUDE.md`` step 5). The
+last run holds only three topics the review was built to refuse. Each
 run's topics go to the model as one list, as in a run. It makes **real model
 calls** on whichever server ``LLM_PROVIDER`` names, and reports three readings:
 the word lists alone (``cluster.too_broad`` and the shopping words), the review

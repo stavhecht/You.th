@@ -16,7 +16,7 @@ from typing import Any
 from app.config import Settings
 from app.domain.contracts import ExtractionInput, ExtractionOutput
 from app.domain.enums import ResearchCandidateStatus, ResearchRunMode
-from app.llm.base import LLMResult, TokenUsage
+from app.llm.base import LLMError, LLMResult, TokenUsage
 from app.research.contracts import (
     Category,
     EvidenceCounts,
@@ -35,6 +35,7 @@ from app.research.providers.base import (
     RelatedQueries,
     RelatedQuery,
 )
+from app.research.review import ReviewOutput, TopicVerdict, Verdict
 from app.research.trends.contracts import (
     Capability,
     DailySeries,
@@ -465,6 +466,30 @@ class FakeStrategy:
 # --- building a run ------------------------------------------------------------
 
 
+class FakeReview:
+    """Refuses the subjects it is given; fails the whole call when ``down``."""
+
+    def __init__(self, refuse: set[str], *, down: bool = False) -> None:
+        self.refuse = refuse
+        self.down = down
+        self.shown: list[str] = []
+
+    async def structured(self, *, user: str, **_: Any) -> LLMResult[Any]:
+        if self.down:
+            raise LLMError("review server gone")
+        lines = [line for line in user.splitlines()[1:] if line]
+        self.shown = [line.split("subject: ")[1].split(";")[0].rstrip(")") for line in lines]
+        verdicts = [
+            TopicVerdict(
+                id=i,
+                verdict=Verdict.too_broad if subject in self.refuse else Verdict.keep,
+                reason="names no effect" if subject in self.refuse else "",
+            )
+            for i, subject in enumerate(self.shown)
+        ]
+        return LLMResult(output=ReviewOutput(verdicts=verdicts), usage=TokenUsage())
+
+
 @dataclass
 class World:
     topics: list[Topic] = field(default_factory=lambda: list(TOPICS))
@@ -479,6 +504,7 @@ class World:
     epmc_down: bool = False
     deep: FakeDeep | None = None
     strategy: FakeStrategy | None = None
+    review: FakeReview | None = None
 
     def sources(self) -> list[Any]:
         trends = self.trends or FakeTrendsProvider(self.topics)
@@ -501,6 +527,7 @@ class World:
             sources=self.sources(),
             unavailable={"youtube": "no YOUTUBE_API_KEY configured"},
             triage=FakeTriage(self.topics),
+            review=self.review,
             embedder=self.embedder,
             history=history,
             topics=self.store,
@@ -653,6 +680,33 @@ async def test_a_broad_topic_never_holds_a_candidate_cap_slot() -> None:
         assert reasons.get(topic.subject, "").startswith("too broad"), reasons
     for topic in TOPICS:
         assert "candidate cap" not in reasons.get(topic.subject, ""), reasons
+
+
+async def test_a_topic_the_review_refuses_never_holds_a_candidate_cap_slot() -> None:
+    """The word lists keep "protein for understanding changes" (the outcome is not
+    an empty word); the review does not, and it runs before the cap, so the
+    specific topics keep their places."""
+    vague = Topic(
+        "protein", "understanding changes", "protein understanding changes", rising=9000
+    )
+    world = World(topics=[vague, *TOPICS], review=FakeReview({"protein"}))
+    # Five: without the review, magnesium glycinate is the topic pushed beyond it.
+    state = await _run(world, _state(research_max_candidates=5), evidence=False)
+    assert world.review is not None and "protein" in world.review.shown
+    reasons = {c.subject: c.discard_reason or "" for c in state.candidates}
+    assert reasons["protein"] == "too broad for one article (review: names no effect)"
+    for topic in TOPICS:
+        assert "candidate cap" not in reasons.get(topic.subject, ""), reasons
+    assert state.counts["review_refused"] == 1
+
+
+async def test_a_failed_review_keeps_every_topic_and_the_run_says_so() -> None:
+    world = World(review=FakeReview(set(), down=True))
+    state = await _run(world, evidence=False)
+    assert state.failed is None
+    assert state.provider_status["review"].status == "failed"
+    assert any(note.startswith("topic review failed") for note in state.notes)
+    assert state.trend_summary is not None and state.trend_summary["topics"]
 
 
 async def test_a_non_wellness_trend_is_kept_as_discarded_with_its_reason() -> None:

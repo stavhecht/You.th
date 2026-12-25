@@ -212,6 +212,8 @@ EMPTY_WORDS = frozenset(
         # outcomes that promise without naming: "risk reduction", "health improvement"
         "relief", "improvement", "reduction", "reduced", "reduce", "lower", "better",
         "increase", "boost", "early", "intervention", "motivation", "connection", "social",
+        # what the score's own list had beyond these (``metrics.specific_subject``)
+        "supplement", "general", "various", "other", "news",
     }
 )
 #: Who, not what: empty in a subject ("women's health"), an angle in an outcome
@@ -236,11 +238,14 @@ def too_broad(candidate: CandidateTopic, seed_keys: frozenset[str]) -> bool:
     # A generic outcome is still an angle ("creatine" for "sleep"); an empty one is not.
     if outcome and not _all_in(outcome, EMPTY_WORDS):
         return False
-    if query_key(candidate.subject) in seed_keys:
-        return True
-    return _all_in(candidate.subject, GENERIC_WORDS) or _all_in(
-        candidate.subject, EMPTY_WORDS | _AUDIENCE_WORDS
-    )
+    return query_key(candidate.subject) in seed_keys or names_a_category(candidate.subject)
+
+
+def names_a_category(subject: str) -> bool:
+    """Every word of ``subject`` is generic ("protein", "sleep"), or names nothing
+    (an empty word, an audience, filler). The trend score's ``specific_subject``
+    asks the same question, so the two cannot disagree."""
+    return _all_in(subject, GENERIC_WORDS) or _all_in(subject, EMPTY_WORDS | _AUDIENCE_WORDS)
 
 
 def _all_in(text: str, vocabulary: frozenset[str]) -> bool:

@@ -29,8 +29,9 @@ load_config -> collect_sources -> normalize_items -> cluster_topics
 
 **Nothing here judges scientific evidence or calls PubMed, Europe PMC, the
 extraction model or the article pipeline** — ``test_trend_scope.py`` holds the
-imports to that. The one model call is triage, which reads what a phrase
-*means*, never whether a claim is true.
+imports to that. The model calls are triage, which reads what a phrase
+*means*, and the topic review (``research/review.py``, off until it measures
+better), which judges its wording; neither judges whether a claim is true.
 """
 
 from __future__ import annotations
@@ -60,6 +61,7 @@ from app.research.contracts import (
     WebResult,
 )
 from app.research.providers.base import ProviderUnavailable
+from app.research.review import StructuredModel, review_or_keep
 from app.research.runtime import Step, settle
 from app.research.scoring import select, web_signal
 from app.research.seeds import seeds_for
@@ -127,6 +129,8 @@ class TrendDeps:
     history: Callable[[datetime], Awaitable[list[PastTopic]]]
     #: Persistent topic identity and trend history. None: no history (dry run).
     topics: TopicStore | None = None
+    #: The second look at triage's topics (``research/review.py``). None: off.
+    review: StructuredModel | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
 
@@ -418,6 +422,18 @@ class TrendSearchNodes:
                 candidate.discard(
                     f"too broad for one article: {candidate.subject!r} names a category"
                 )
+        live = [c for c in candidates if c.live]
+        if self._deps.review is not None and live:
+            before = len(live)
+            review_note = await review_or_keep(self._deps.review, live)
+            refused = before - sum(1 for c in live if c.live)
+            state.counts.update(review_refused=refused)
+            status = state.provider("review")
+            if review_note:
+                state.notes.append(review_note)
+                failed = review_note.startswith("topic review failed")
+                status.status = "failed" if failed else "partial"
+                status.detail = review_note
         # After the filters, so a discarded topic never holds a slot a specific one needed.
         for candidate in [c for c in candidates if c.live][config.max_candidates :]:
             candidate.discard("beyond the candidate cap")

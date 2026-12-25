@@ -84,3 +84,13 @@ def test_products_and_shops_are_shopping_intent() -> None:
     assert is_not_a_topic("supplement store near me")
     assert is_not_a_topic("best creatine brands")
     assert not is_not_a_topic("barefoot running and knee pain")
+
+
+def test_the_score_and_the_breadth_check_name_the_same_categories() -> None:
+    """``metrics.specific_subject`` had its own, narrower list: "disease" passed it."""
+    from app.research.trends.metrics import specific_subject
+
+    for subject in ("disease", "women's health", "supplements", "news", "sleep", "tips"):
+        assert not specific_subject(subject, frozenset()), subject
+    for subject in ("creatine", "heart disease", "zone 2 training", "GLP-1"):
+        assert specific_subject(subject, frozenset()), subject

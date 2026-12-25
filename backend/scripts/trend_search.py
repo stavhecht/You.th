@@ -224,9 +224,9 @@ async def _run() -> int:
         rows = [
             c.model_dump(
                 mode="json",
-                include={"canonical_topic", "subject", "status", "discard_reason", "metrics",
-                         "in_enrich_pool",
-                         "scores"},
+                include={"canonical_topic", "subject", "outcome", "category",
+                         "reader_question", "status", "discard_reason", "metrics",
+                         "in_enrich_pool", "scores"},
             )
             for c in state.candidates
         ]

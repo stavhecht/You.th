@@ -219,10 +219,30 @@ DESIGN.md §4b has the design. What to know when editing:
     for "sleep" — the graph tests caught that one). Discarded before enrichment and before the candidate cap (moved after the
     filters the same day, `test_a_broad_topic_never_holds_a_candidate_cap_slot`), so the
     slots go to specific topics. Against all 52 topics ranked across that day's runs: 16
-    discarded, all categories; 36 kept, every topic the dev run ranked among them.
-    `metrics._VAGUE_SUBJECTS` (the score's `specific_subject`) is an older, narrower list
-    that now disagrees ("disease" passes it); harmless while broad topics never reach
-    scoring, but merge the two before tuning either.
+    discarded, all categories; 36 kept, every topic the dev run ranked among them. Live
+    production-mode run after it: **13 ranked**, 5 shortlisted, 12 discarded as too broad
+    before enrichment ("disease", "medication", "women's health", "eyes", "stress"…). The
+    top ten became GLP-1, dementia (three angles), back pain, magnesium and anxiety,
+    menopause skin care, baby food, heart disease. Still vague at #1: "Changes in fitness
+    and vision" (subject "vision", outcome "understanding changes" — "understanding" is not
+    an empty word), and "Healthy habits" (outcome "longevity" rescues "habits").
+    The score's `specific_subject` asks the same rule (`cluster.names_a_category`); its
+    own narrower list is gone.
+  - *Step 5, a model review of the topics: built, measured, **off*** (2026-12-21).
+    `research/review.py` shows the model every live topic in one list and takes a verdict
+    each. On 88 labelled topics from that day's runs (`evaluation/review_cases.jsonl`, 41
+    good, 47 not; the labels are not yet checked by a person), Bonsai, 130-290 s a call:
+
+    | | right | good refused | vague accepted |
+    |---|---|---|---|
+    | word lists (live) | 59 | 1 | 28 |
+    | review alone | 74 | 8 | 6 |
+    | lists, then review | 70 | 13 | 5 |
+
+    It had to refuse no more good topics than the lists, so `build_research_deps` does not
+    pass it. It gets stricter once the lists have removed the obvious cases, and calls a
+    condition with prevention or treatment "two topics". Change the prompt, run
+    `python -m evaluation.review_check` twice, and only then pass `review=triage`.
   Attribute a gain per sub-signal (`--candidates`, offline `score_from_metrics`), never by
   totals across runs: GDELT and the feeds change hour to hour.
 - **pytrends is archived and its `retries=` option crashes under urllib3 2**

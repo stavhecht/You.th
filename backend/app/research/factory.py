@@ -253,6 +253,21 @@ def build_trend_sources(
     return sources, unavailable
 
 
+def build_triage_client(settings: Settings) -> OllamaTriageClient | None:
+    """Triage runs on the local synthesis model (qwen2.5 by default, or Bonsai on
+    llama-server). On the hosted path it is skipped and the raw phrases are used:
+    one small call is not worth a second hosted integration."""
+    provider = settings.llm_provider.lower()
+    if provider == "ollama":
+        return OllamaTriageClient(
+            build_ollama_client(settings.ollama_base_url, settings.ollama_timeout_seconds),
+            settings.ollama_synthesis_model,
+        )
+    if provider == "llamacpp":
+        return LlamaCppTriageClient(llamacpp_chat(settings))
+    return None
+
+
 def build_research_deps(
     settings: Settings,
     http: httpx.AsyncClient,
@@ -264,18 +279,7 @@ def build_research_deps(
 ) -> tuple[TrendDeps, EvidenceDeps]:
     sources, unavailable = build_trend_sources(settings, http, config, feeds=feeds)
 
-    # Triage runs on the local synthesis model (qwen2.5 by default, or Bonsai on
-    # llama-server). On the hosted path it is skipped and the raw phrases are
-    # used — one small call is not worth a second hosted integration.
-    triage: OllamaTriageClient | None = None
-    provider = settings.llm_provider.lower()
-    if provider == "ollama":
-        triage = OllamaTriageClient(
-            build_ollama_client(settings.ollama_base_url, settings.ollama_timeout_seconds),
-            settings.ollama_synthesis_model,
-        )
-    elif provider == "llamacpp":
-        triage = LlamaCppTriageClient(llamacpp_chat(settings))
+    triage = build_triage_client(settings)
 
     embedder = None
     try:
@@ -291,6 +295,8 @@ def build_research_deps(
         sources=sources,
         unavailable=unavailable,
         triage=triage,
+        # No `review=triage`: on the labelled set the topic review refused 13 of 41
+        # good topics, the word lists 1 (CLAUDE.md, step 5). Pass it once it does better.
         embedder=embedder,
         history=history,
         topics=topics,

@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from app.research.normalize import WELLNESS_TERMS, normalize_query, query_key, singular
+from app.research.trends.cluster import names_a_category
 from app.research.trends.contracts import (
     MIN_GROWTH_MENTIONS,
     REPORTING_TYPES,
@@ -50,25 +51,6 @@ _QUESTION_START = re.compile(
     re.IGNORECASE,
 )
 _WELLNESS_SINGULAR = frozenset(singular(word) for word in WELLNESS_TERMS)
-#: Subjects that name a category rather than a thing an article can be about.
-_VAGUE_SUBJECTS = frozenset(
-    {
-        "health",
-        "wellness",
-        "fitness",
-        "nutrition",
-        "diet",
-        "exercise",
-        "sleep",
-        "lifestyle",
-        "supplement",
-        "supplements",
-        "general",
-        "various",
-        "other",
-        "news",
-    }
-)
 
 
 @dataclass
@@ -276,7 +258,7 @@ def specific_subject(subject: str, generic_keys: frozenset[str]) -> bool:
     key = query_key(subject)
     return (
         0 < len(words) <= 4
-        and subject.strip().lower() not in _VAGUE_SUBJECTS
+        and not names_a_category(subject)
         and key not in generic_keys
     )
 

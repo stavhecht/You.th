@@ -179,6 +179,8 @@ test("a failed save keeps the answers, and nothing closes the quiz while saving"
   });
   await pick(page, "Build my feed").click();
   await expect(pick(page, "Saving…")).toBeDisabled();
+  // The disabled button drops the focus, so the keys reach the page, not the quiz.
+  await expect(page.locator("body")).toBeFocused();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(quizOf(page)).toBeVisible();

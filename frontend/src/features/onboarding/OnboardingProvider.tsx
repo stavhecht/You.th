@@ -97,6 +97,16 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     if (!isOpen && node.open) node.close();
   }, [isOpen]);
 
+  // Chrome lets a second Escape through a cancelled `cancel` event, so the key is
+  // stopped as well. On the window: the button that saves is disabled while it
+  // does, which drops the focus out of the dialog.
+  useEffect(() => {
+    if (!busy) return;
+    const stop = (event: KeyboardEvent) => event.key === "Escape" && event.preventDefault();
+    window.addEventListener("keydown", stop);
+    return () => window.removeEventListener("keydown", stop);
+  }, [busy]);
+
   const open = useCallback(() => {
     if (!readerId) return;
     setClosedBy(null);
@@ -142,10 +152,8 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
         className={QUIZ_DIALOG}
         // Escape ends here too. A click outside does nothing: too easy to lose the quiz to.
         onClose={() => isOpen && close()}
-        // Not while saving. Chrome lets a second Escape through a cancelled `cancel`
-        // event, so the key itself is stopped as well.
+        // Not while saving.
         onCancel={(event) => busy && event.preventDefault()}
-        onKeyDown={(event) => busy && event.key === "Escape" && event.preventDefault()}
       >
         {isOpen ? (
           <Quiz

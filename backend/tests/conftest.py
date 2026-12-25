@@ -47,12 +47,14 @@ from app.domain.contracts import (
 from app.domain.enums import StudyType, Verdict
 
 # Every suite, and every app a test builds, uses this database and never the dev
-# one. Set outright: an environment variable outranks the root .env. The suites
-# that need `youth_test` derive it from this URL.
+# one. Set outright: an environment variable outranks the root .env.
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or make_url(
     get_settings().database_url
 ).set(database="youth_pytest").render_as_string(hide_password=False)
 get_settings.cache_clear()
+# Some suites empty whole tables, so a database not named as a test one is refused.
+_database = make_url(get_settings().database_url).database or ""
+assert "test" in _database, f"refusing to run pytest on {_database!r}: not a test database"
 
 
 @pytest.fixture(scope="session", autouse=True)

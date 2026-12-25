@@ -5,7 +5,7 @@ Triage reads query groups 25 at a time, and the word lists after it
 2026-12-21, topics like "Changes in fitness and vision" (outcome "understanding
 changes") and "Improving fitness and dementia support" reached the shortlist and
 took category slots from specific ones. This call shows the model every live
-topic together, where a vague or bundled one stands out against the rest, and
+topic together, where a vague one stands out against the rest, and
 asks one verdict per topic.
 
 It gives verdicts only: it never renames a topic or moves its queries, because
@@ -34,7 +34,6 @@ REVIEW_MAX_TOKENS = 4_000
 class Verdict(StrEnum):
     keep = "keep"
     too_broad = "too_broad"
-    two_topics = "two_topics"
     same_as = "same_as"
 
 
@@ -68,15 +67,13 @@ Return one verdict for every topic id:
 - keep: it names one specific substance, food, activity, practice, habit, \
 condition or body function. That is enough, even when its outcome is broad or \
 missing. Like "Creatine before bed", "Zone 2 training for heart health", \
-"Ashwagandha for stress", "Swimming for fitness", "Migraine".
+"Ashwagandha for stress", "Swimming for fitness", "Migraine". One condition \
+with its prevention, detection or treatment is one topic, and so is a link \
+between two things, like "Gum disease and heart health".
 - too_broad: the subject is a whole field or category rather than one thing \
 (like "chronic illness", "healthy living", "medical care"), so no single \
 article could answer it. Judge the subject: a specific subject is never too \
 broad because of its outcome.
-- two_topics: it joins two unrelated subjects that would each need their own \
-article, like "Yoga and vitamin D" or "Sleep and protein bars". One condition \
-with its prevention, detection or treatment is one topic, and so is a link \
-between two things, like "Gum disease and heart health".
 - same_as: it asks the same question as an earlier topic in the list; put that \
 topic's id in same_as.
 
@@ -132,8 +129,6 @@ def apply_review(topics: list[CandidateTopic], output: ReviewOutput) -> int:
         why = item.reason.strip()
         if item.verdict is Verdict.too_broad:
             topic.discard(f"too broad for one article (review: {why or 'no reason given'})")
-        elif item.verdict is Verdict.two_topics:
-            topic.discard(f"two topics in one (review: {why or 'no reason given'})")
         elif item.verdict is Verdict.same_as:
             other = item.same_as
             # Only an earlier topic still standing: never both of a pair, never a loop.

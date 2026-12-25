@@ -36,12 +36,18 @@ def create_engine(
     A Lambda container is frozen between requests, so pooled connections die
     under it, and every concurrent container holding a pool of fifteen would
     exhaust a small RDS instance's connection limit.
+
+    ``hide_parameters`` keeps bound values (addresses, password hashes) out of
+    error text. ``DB_ECHO`` exists to show them, so it turns that off.
     """
     if not pooled:
-        return create_async_engine(database_url, echo=echo, poolclass=NullPool)
+        return create_async_engine(
+            database_url, echo=echo, hide_parameters=not echo, poolclass=NullPool
+        )
     return create_async_engine(
         database_url,
         echo=echo,
+        hide_parameters=not echo,
         pool_pre_ping=True,
         pool_size=10,
         max_overflow=5,

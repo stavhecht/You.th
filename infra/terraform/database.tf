@@ -26,6 +26,17 @@ resource "aws_security_group" "db" {
   }
 }
 
+# Terse drops the DETAIL line, which quotes the row an error is about: a
+# reader's address, or every column of it. docker-compose.prod.yml does the same.
+resource "aws_db_parameter_group" "db" {
+  name   = var.name
+  family = "postgres16"
+  parameter {
+    name  = "log_error_verbosity"
+    value = "terse"
+  }
+}
+
 resource "aws_db_instance" "db" {
   identifier                 = var.name
   engine                     = "postgres"
@@ -40,6 +51,7 @@ resource "aws_db_instance" "db" {
   password                   = random_password.db.result
   db_subnet_group_name       = aws_db_subnet_group.db.name
   vpc_security_group_ids     = [aws_security_group.db.id]
+  parameter_group_name       = aws_db_parameter_group.db.name
   publicly_accessible        = false
   backup_retention_period    = 7
   deletion_protection        = true

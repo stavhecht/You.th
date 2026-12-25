@@ -44,7 +44,6 @@ export async function signup(payload: {
   email: string;
   password: string;
   displayName: string;
-  interests: Subject[];
   newsletter: boolean;
 }): Promise<{ token: string; reader: Reader }> {
   const response = await apiFetch<TokenResponse>("/readers/signup", {

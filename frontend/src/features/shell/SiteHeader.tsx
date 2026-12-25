@@ -105,13 +105,20 @@ export function SiteHeader() {
               </button>
             )}
 
-            <Link
-              to={signedIn ? "/you" : "/join"}
-              aria-label={signedIn ? "Your profile" : "Create an account"}
-              className={AVATAR}
-            >
-              {readerInitials(reader)}
-            </Link>
+            {signedIn ? (
+              <Link to="/you" aria-label="Your profile" className={AVATAR}>
+                {readerInitials(reader)}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openLogin("signup")}
+                aria-label="Create an account"
+                className={AVATAR}
+              >
+                {readerInitials(reader)}
+              </button>
+            )}
 
             <button
               onClick={toggle}

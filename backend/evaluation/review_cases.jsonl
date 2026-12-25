@@ -1,0 +1,88 @@
+{"run": "prod-2026-12-21", "topic": "Workout and fitness search intent", "subject": "workout", "outcome": "", "category": "fitness", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Health news search intent", "subject": "health", "outcome": "", "category": "general_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Changes in workout and fitness", "subject": "workout", "outcome": "improvement", "category": "fitness", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Diet and nutrition search intent", "subject": "diet", "outcome": "", "category": "nutrition", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Better workout and fitness results", "subject": "workout", "outcome": "better performance", "category": "fitness", "label": "too_broad", "note": "workout for better performance: no one thing"}
+{"run": "prod-2026-12-21", "topic": "Hydration during workout", "subject": "hydration", "outcome": "performance", "category": "nutrition", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Women's health search intent", "subject": "women's health", "outcome": "", "category": "general_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Taking a break from training", "subject": "training", "outcome": "recovery", "category": "fitness", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Blood pressure and cholesterol risks", "subject": "blood pressure and cholesterol", "outcome": "risk reduction", "category": "preventive_health", "label": "two_topics", "note": "blood pressure and cholesterol: two risk factors"}
+{"run": "prod-2026-12-21", "topic": "Prevention and care search intent", "subject": "prevention", "outcome": "", "category": "preventive_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Exercise for older adults", "subject": "exercise", "outcome": "health", "category": "fitness", "label": "too_broad", "note": "exercise, outcome \"health\""}
+{"run": "prod-2026-12-21", "topic": "Drugs for fitness and health", "subject": "drug", "outcome": "health improvement", "category": "supplements", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Signs of health issues", "subject": "signs", "outcome": "early detection", "category": "preventive_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Community and fitness", "subject": "community", "outcome": "well-being", "category": "wellness", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Women's health treatment", "subject": "treatment", "outcome": "health improvement", "category": "general_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Death risk and health", "subject": "death risk", "outcome": "risk reduction", "category": "preventive_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Fitness challenges", "subject": "fitness challenge", "outcome": "habit formation", "category": "fitness", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Dementia risk and prevention", "subject": "dementia", "outcome": "risk reduction", "category": "preventive_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Disease prevention through diet", "subject": "disease", "outcome": "prevention", "category": "nutrition", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Early disease detection", "subject": "early detection", "outcome": "early diagnosis", "category": "preventive_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Longevity and healthy aging", "subject": "longevity", "outcome": "healthy aging", "category": "wellness", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Alzheimer's disease and prevention", "subject": "Alzheimer's", "outcome": "prevention", "category": "preventive_health", "label": "same_as", "same_as_topic": "Dementia risk and prevention", "note": "Alzheimer's prevention repeats dementia prevention"}
+{"run": "prod-2026-12-21", "topic": "Heart disease prevention", "subject": "heart disease", "outcome": "prevention", "category": "preventive_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Health benefits of supplements", "subject": "supplements", "outcome": "health benefits", "category": "supplements", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Hydration during exercise", "subject": "water", "outcome": "hydration", "category": "nutrition", "label": "same_as", "same_as_topic": "Hydration during workout"}
+{"run": "prod-2026-12-21", "topic": "Health effects of natural molecules", "subject": "natural molecules", "outcome": "health effects", "category": "general_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Rising energy drink use", "subject": "energy drinks", "outcome": "health risks", "category": "preventive_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Wellness routine components", "subject": "wellness routine", "outcome": "routine optimization", "category": "wellness", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Breaking through brain fog", "subject": "brain fog", "outcome": "mental clarity", "category": "wellness", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Menopause skin care", "subject": "skin care", "outcome": "skin health", "category": "preventive_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Magnesium for anxiety", "subject": "magnesium", "outcome": "anxiety reduction", "category": "supplements", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Gut bacteria care", "subject": "gut bacteria", "outcome": "gut health", "category": "general_health", "label": "too_broad", "note": "gut bacteria for gut health names no effect"}
+{"run": "prod-2026-12-21", "topic": "Gut microbiome testing", "subject": "gut microbiome", "outcome": "health assessment", "category": "general_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Morning routine ideas", "subject": "morning routine", "outcome": "mental well-being", "category": "wellness", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Obesity treatment", "subject": "obesity", "outcome": "weight management", "category": "preventive_health", "label": "keep", "note": "condition + treatment, by the heart-disease rule"}
+{"run": "prod-2026-12-21", "topic": "Running performance", "subject": "running", "outcome": "performance", "category": "fitness", "label": "too_broad", "note": "running for \"performance\""}
+{"run": "prod-2026-12-21", "topic": "Daily step count", "subject": "step count", "outcome": "health benefits", "category": "fitness", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Testosterone levels", "subject": "testosterone", "outcome": "fertility", "category": "general_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Stroke prevention", "subject": "stroke", "outcome": "prevention", "category": "preventive_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Rest days in running", "subject": "running", "outcome": "recovery", "category": "fitness", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Sleep habits", "subject": "sleep habits", "outcome": "sleep quality", "category": "sleep_recovery", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Diet and depression", "subject": "diet", "outcome": "depression risk", "category": "nutrition", "label": "keep", "note": "diet is broad, depression is a specific link"}
+{"run": "prod-2026-12-21", "topic": "Meat consumption", "subject": "meat", "outcome": "", "category": "nutrition", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Holiday health habits", "subject": "holiday health", "outcome": "health", "category": "preventive_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Estrogen cream for skin", "subject": "estrogen cream", "outcome": "skin health", "category": "supplements", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Holiday meals", "subject": "holiday meals", "outcome": "", "category": "nutrition", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Muscle loss and dementia", "subject": "muscle mass", "outcome": "dementia risk", "category": "preventive_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Adult health risks", "subject": "adult health", "outcome": "disease prevention", "category": "preventive_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Cancer research", "subject": "cancer", "outcome": "cancer prevention", "category": "preventive_health", "label": "too_broad", "note": "cancer is many diseases"}
+{"run": "prod-2026-12-21", "topic": "Cholesterol reduction", "subject": "cholesterol", "outcome": "lower cholesterol", "category": "nutrition", "label": "keep", "note": "how to lower cholesterol, by the condition rule"}
+{"run": "prod-2026-12-21", "topic": "Dementia diagnosis", "subject": "dementia", "outcome": "diagnosis", "category": "preventive_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Knee pain factors", "subject": "knee pain", "outcome": "pain management", "category": "preventive_health", "label": "keep"}
+{"run": "prod-2026-12-21", "topic": "Genetic disease treatment", "subject": "genetic disease", "outcome": "treatment", "category": "preventive_health", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "GLP-1 for outdoor activities", "subject": "GLP-1 medication", "outcome": "weight loss", "category": "supplements", "label": "keep", "note": "odd name, specific subject and outcome"}
+{"run": "prod-2026-12-21", "topic": "Goal setting", "subject": "goal setting", "outcome": "goal achievement", "category": "wellness", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Pre-workout breakfast nutrition", "subject": "pre-workout breakfast", "outcome": "nutrition", "category": "nutrition", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Torn pectoral muscle surgery recovery time", "subject": "torn pectoral muscle", "outcome": "recovery time", "category": "preventive_health", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "New cholesterol guidelines update", "subject": "cholesterol", "outcome": "guidelines update", "category": "preventive_health", "label": "too_broad", "note": "\"guidelines update\" is news, not an effect"}
+{"run": "dev-2026-12-21", "topic": "Risk", "subject": "risk", "outcome": "", "category": "preventive_health", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Women", "subject": "women", "outcome": "", "category": "general_health", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Break", "subject": "break from training", "outcome": "recovery", "category": "fitness", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Treatment", "subject": "treatment", "outcome": "", "category": "general_health", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Signs", "subject": "signs", "outcome": "", "category": "preventive_health", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Early", "subject": "early", "outcome": "", "category": "preventive_health", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Rising teen energy drink use and health risks", "subject": "energy drinks", "outcome": "health risks", "category": "preventive_health", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Lower-body strength training workout challenge", "subject": "lower-body strength training", "outcome": "habit building", "category": "fitness", "label": "keep", "note": "a specific workout, borderline"}
+{"run": "dev-2026-12-21", "topic": "Muscle loss and dementia risk", "subject": "muscle loss", "outcome": "dementia risk", "category": "preventive_health", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Dietary factors for reducing disease risk", "subject": "diet", "outcome": "disease prevention", "category": "nutrition", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Science-backed habits for longevity", "subject": "longevity habits", "outcome": "aging well", "category": "wellness", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Alzheimer's disease prevention and treatment", "subject": "Alzheimer's disease", "outcome": "disease management", "category": "preventive_health", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Detecting and preventing heart disease", "subject": "heart disease", "outcome": "early detection", "category": "preventive_health", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Magnesium supplements for sleep and anxiety", "subject": "magnesium", "outcome": "sleep and anxiety reduction", "category": "supplements", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Daily step count for health benefits", "subject": "walking", "outcome": "health benefits", "category": "fitness", "label": "keep", "note": "daily steps is one question; the word lists refuse it"}
+{"run": "dev-2026-12-21", "topic": "Hydration during cardio exercise", "subject": "water intake", "outcome": "hydration", "category": "nutrition", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Side effects of new weight loss treatments", "subject": "weight loss treatments", "outcome": "side effect management", "category": "preventive_health", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Essential components of a wellness routine", "subject": "wellness routine", "outcome": "holistic health", "category": "wellness", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Breaking through brain fog", "subject": "brain fog", "outcome": "mental clarity", "category": "wellness", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Menopause skin care trends", "subject": "menopause skin care", "outcome": "skin health", "category": "wellness", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Gut bacteria care in winter", "subject": "gut bacteria", "outcome": "gut health", "category": "nutrition", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Necessity of gut microbiome testing", "subject": "gut microbiome", "outcome": "health assessment", "category": "preventive_health", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "New obesity medication and pricing", "subject": "obesity medication", "outcome": "weight management", "category": "preventive_health", "label": "keep", "note": "pricing is news, the subject is specific"}
+{"run": "dev-2026-12-21", "topic": "Hip strength for running performance", "subject": "hip strength", "outcome": "running performance", "category": "fitness", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Age-appropriate step counts", "subject": "step count", "outcome": "fitness goal", "category": "fitness", "label": "same_as", "same_as_topic": "Daily step count for health benefits"}
+{"run": "dev-2026-12-21", "topic": "Testosterone levels", "subject": "testosterone", "outcome": "", "category": "general_health", "label": "keep", "note": "specific hormone, no outcome: borderline"}
+{"run": "dev-2026-12-21", "topic": "Sleep habits", "subject": "sleep habits", "outcome": "aging", "category": "sleep_recovery", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Depression", "subject": "depression", "outcome": "prevention", "category": "general_health", "label": "keep"}
+{"run": "dev-2026-12-21", "topic": "Meat", "subject": "meat", "outcome": "", "category": "nutrition", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Estrogen cream", "subject": "estrogen cream", "outcome": "skin care", "category": "supplements", "label": "keep"}

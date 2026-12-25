@@ -67,7 +67,7 @@ test("browsing by subject narrows the feed to that subject", async ({ page }) =>
   await expect(card(page, PUBLISHED.creatine)).toHaveCount(0);
 });
 
-for (const path of ["/about", "/contact", "/privacy", "/terms", "/accessibility", "/join"]) {
+for (const path of ["/about", "/contact", "/privacy", "/terms", "/accessibility"]) {
   test(`the ${path} page renders`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();

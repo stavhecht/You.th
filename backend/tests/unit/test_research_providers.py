@@ -16,6 +16,7 @@ from app.research.contracts import NewsArticle
 from app.research.providers.base import EvidenceQuery, NewsResults, ProviderUnavailable
 from app.research.providers.google_trends import GoogleTrendsProvider
 from app.research.providers.news import (
+    CurrentsProvider,
     DuckDuckGoNewsProvider,
     FallbackNewsProvider,
     NewsApiProvider,
@@ -258,6 +259,65 @@ async def test_news_api_quota_errors_are_unavailable() -> None:
     with pytest.raises(ProviderUnavailable, match="rateLimited"):
         await NewsApiProvider(http, "k").search(
             ["x"], since=date(2026, 9, 1), until=date(2026, 9, 30), language="en"
+        )
+
+
+class _PagedHttp:
+    """Answers each request with the next scripted Currents payload."""
+
+    def __init__(self, *payloads: dict[str, Any], status: int = 200) -> None:
+        self._payloads = list(payloads)
+        self._status = status
+        self.calls: list[dict[str, Any]] = []
+
+    async def get(
+        self, url: str, *, params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        self.calls.append({"url": url, "params": params, "headers": headers})
+        return httpx.Response(self._status, json=self._payloads.pop(0))
+
+
+def _currents(*days: int, notices: bool = False) -> dict[str, Any]:
+    news = [{"title": f"Creatine {d}", "url": f"https://n.example/{d}",
+             "published": f"2026-12-{d:02d} 10:00:00 +0000"} for d in days]
+    return {"status": "ok", "news": news, **({"notices": [{"field": "x"}]} if notices else {})}
+
+
+async def test_currents_searches_each_week_on_its_own() -> None:
+    http = _PagedHttp(_currents(3, 4), _currents(12))
+    result = await CurrentsProvider(http, "key", page_size=20).search(
+        ["creatine", "sleep"], since=date(2026, 12, 1), until=date(2026, 12, 14), language="en"
+    )
+    spans = [(c["params"]["start_date"], c["params"]["end_date"]) for c in http.calls]
+    # never one 14-day search: the free plan would clamp it to seven days, silently
+    assert spans == [("2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z"),
+                     ("2026-12-08T00:00:00Z", "2026-12-15T00:00:00Z")]
+    assert http.calls[0]["params"]["keywords"] == "creatine sleep"
+    assert http.calls[0]["headers"] == {"Authorization": "key"}
+    assert [a.title for a in result.articles] == ["Creatine 12", "Creatine 4", "Creatine 3"]
+    assert result.total == 3  # every span ended on a short page: complete
+
+
+async def test_currents_full_last_page_or_a_notice_is_truncated() -> None:
+    full = _PagedHttp(_currents(1, 2), _currents(3, 4), _currents(5, 6))  # 3 full pages
+    result = await CurrentsProvider(full, "key", page_size=2).search(
+        ["creatine"], since=date(2026, 12, 1), until=date(2026, 12, 7), language="en"
+    )
+    assert len(full.calls) == 3 and result.total > len(result.articles)
+
+    clamped = _PagedHttp(_currents(1, notices=True))
+    result = await CurrentsProvider(clamped, "key").search(
+        ["creatine"], since=date(2026, 12, 1), until=date(2026, 12, 7), language="en"
+    )
+    assert result.total > len(result.articles)
+
+
+async def test_currents_errors_are_unavailable() -> None:
+    http = _PagedHttp({"status": "error", "message": "daily limit"}, status=429)
+    with pytest.raises(ProviderUnavailable, match="daily limit"):
+        await CurrentsProvider(http, "key").search(
+            ["x"], since=date(2026, 12, 1), until=date(2026, 12, 7), language="en"
         )
 
 

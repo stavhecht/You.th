@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -413,6 +414,44 @@ async def record_observations(
     return len(unique)
 
 
+async def _with_observations(
+    session: AsyncSession, rows: Sequence[Any], exclude_run: str
+) -> dict[str, ResolvedTopic]:
+    """``(topic_key, id, first_seen_at)`` rows as ``ResolvedTopic``s with their observations."""
+    target = {key: topic_id for key, topic_id, _ in rows}
+    first_seen = {key: seen for key, _, seen in rows}
+    observed = await session.execute(
+        select(
+            ResearchTopicObservation.topic_id,
+            ResearchTopicObservation.research_run_id,
+            ResearchTopicObservation.observed_at,
+            ResearchTopicObservation.stories,
+            ResearchTopicObservation.proposed,
+        ).where(
+            ResearchTopicObservation.topic_id.in_(set(target.values())),
+            ResearchTopicObservation.research_run_id != exclude_run,
+        )
+    )
+    by_topic: dict[str, list[Observation]] = {}
+    for topic_id, run_id, observed_at, stories, proposed in observed:
+        by_topic.setdefault(topic_id, []).append(
+            Observation(
+                run_id=run_id,
+                observed_at=observed_at,
+                stories=stories,
+                proposed=proposed,
+            )
+        )
+    return {
+        key: ResolvedTopic(
+            id=topic_id,
+            first_seen_at=first_seen[key],
+            observations=by_topic.get(topic_id, []),
+        )
+        for key, topic_id in target.items()
+    }
+
+
 class PostgresTopicStore:
     """``trends/history.py::TopicStore`` over ``research_topics`` and its observations."""
 
@@ -470,41 +509,23 @@ class PostgresTopicStore:
                 )
             )
             rows = result.all()
-            target = {key: topic_id for key, topic_id, _ in rows}
-            first_seen = {key: seen for key, _, seen in rows}
-            observed = await session.execute(
-                select(
-                    ResearchTopicObservation.topic_id,
-                    ResearchTopicObservation.research_run_id,
-                    ResearchTopicObservation.observed_at,
-                    ResearchTopicObservation.stories,
-                    ResearchTopicObservation.proposed,
-                ).where(
-                    ResearchTopicObservation.topic_id.in_(set(target.values())),
-                    ResearchTopicObservation.research_run_id != exclude_run,
-                )
-            )
-            by_topic: dict[str, list[Observation]] = {}
-            for topic_id, run_id, observed_at, stories, proposed in observed:
-                by_topic.setdefault(topic_id, []).append(
-                    Observation(
-                        run_id=run_id,
-                        observed_at=observed_at,
-                        stories=stories,
-                        proposed=proposed,
-                    )
-                )
+            resolved = await _with_observations(session, rows, exclude_run)
             # Committed before returning: the next checkpoint writes candidates
             # whose topic_ref_id points at these rows.
             await session.commit()
-        return {
-            key: ResolvedTopic(
-                id=topic_id,
-                first_seen_at=first_seen[key],
-                observations=by_topic.get(topic_id, []),
+        return resolved
+
+    async def stored(self, keys: list[str], *, exclude_run: str) -> dict[str, ResolvedTopic]:
+        """``resolve`` for topics already stored, without writing: the dry run's history."""
+        if not keys:
+            return {}
+        async with self._factory() as session:
+            rows = await session.execute(
+                select(
+                    ResearchTopic.topic_key, ResearchTopic.id, ResearchTopic.first_seen_at
+                ).where(ResearchTopic.topic_key.in_(set(keys)))
             )
-            for key, topic_id in target.items()
-        }
+            return await _with_observations(session, rows.all(), exclude_run)
 
     async def recent_runs(self, since: datetime, *, exclude_run: str) -> list[str]:
         async with self._factory() as session:

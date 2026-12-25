@@ -124,6 +124,14 @@ def summary(metrics: TopicMetrics) -> str:
                 f"news volume {change:+.0f}% against its {volume.baseline_windows}-window "
                 "baseline (GDELT)"
             )
+    views = metrics.pageviews
+    if views is not None and views.baseline is not None:
+        change = growth_percent(views.recent, views.baseline)
+        if change is not None:
+            clauses.append(
+                f"Wikipedia views {change:+.0f}% against its {views.baseline_windows}-window "
+                "baseline"
+            )
     search = metrics.search
     if search is not None:
         if search.is_breakout:

@@ -95,7 +95,7 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   it fails the call at once and sends that provider nothing more for the rest of the run.
 - **The trend sources' keys are optional, and each is skipped without one**, with the reason
   in the run's provider status: `BRAVE_SEARCH_API_KEY` (web search through Brave's documented
-  API; ddgs otherwise in development, skipped in production), `YOUTUBE_API_KEY` (~1,010 of the default 10,000 daily quota units a
+  API; ddgs otherwise in development, skipped in production), `YOUTUBE_API_KEY` (~2,525 of the default 10,000 daily quota units a
   run, `YOUTUBE_MAX_SEARCHES_PER_RUN`). Keys travel in
   headers, never in a logged URL. `RESEARCH_ENABLED_SOURCES` lists what a run may use;
   `google_news` is deliberately not in the default (see [app/research/CLAUDE.md](app/research/CLAUDE.md)).
@@ -104,6 +104,13 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   it is unset or out of quota, DuckDuckGo news answers instead, and the candidate's
   `signals.news.source` says which one; in production there is no fallback and news is
   skipped (`research/factory.py::build_news_provider`).
+- **`CURRENTS_API_KEY` is the production news key that costs nothing** (2026-12-20): Currents'
+  free plan allows commercial use with attribution and a link, 250 requests a day, 20 results a
+  page, at most 7 days per search (a longer one is silently clamped, so `CurrentsProvider`
+  searches week by week and treats a full page or a plan notice as truncated). Asked after
+  News API when both are set. A 14-day window not starting at midnight is three spans, so a
+  run can make ~135 requests: a dev run and a production run on one day can spend the quota.
+  Currents is on the privacy and terms pages; keep it there while the key is set.
 - **Testing phase (since 2026-10-01): image generation and News API are switched off in the
   root `.env`, keys kept.** `IMAGE_PROVIDER=none` makes drafts text-only (illustrate cause
   `disabled`; the console's Regenerate answers 503). `NEWS_API_ENABLED=false` makes research
@@ -308,9 +315,18 @@ tells you which code to trust):
   RETRIEVE sent twice the allowance. **Restart the worker after adding a collection kind**: it
   does not reload, and an old one fails the run with "unknown collection kind".
 - **Observability.** Every response carries `X-Request-ID` and every log line it caused has the
-  same id in brackets (`logging_setup.request_id`; "-" outside a request). `GET /console/status`
+  same id in brackets (`logging_setup.request_id`; "-" outside a request), uvicorn's access
+  line and a crash's traceback included: the middleware in `main.py` answers the 500 itself,
+  because one that leaves the app has neither (2026-12-25). On Lambda the line format is AWS's,
+  so there only the crash message names the id. `GET /console/status`
   is what the desk's status line reads: queue depths, what is running, and `stalled` when work
   has waited two minutes with nothing running (worker stopped, or holding for the model server).
+- **What a log line may hold** (2026-12-25). `RedactSecrets` masks credentials in URLs and
+  Postgres's `DETAIL` (it quotes the row) in messages *and* tracebacks, and a reader's `q=`
+  in access lines. `db.py` hides SQL parameters unless `DB_ECHO` is on. Signup looks before it
+  inserts, because a refused INSERT writes the address to Postgres's own log, which no filter
+  of ours reaches; `docker-compose.prod.yml` and `database.tf` also set
+  `log_error_verbosity=terse`. New uniqueness checks on personal data should do the same.
 - **Public reads are cacheable for a minute** when anonymous (`Cache-Control: public,
   max-age=60`, `Vary: Authorization`), and `api/public/seo.py` serves `/api/sitemap.xml`,
   `/api/robots.txt` and `/api/share/{slug}` (link-preview HTML; `ops/Caddyfile` routes bots there).

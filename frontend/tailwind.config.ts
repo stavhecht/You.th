@@ -33,15 +33,10 @@ export default {
 
         // The inverted pair, named for the relationship rather than the
         // colour, so they flip with the theme instead of becoming a
-        // light-on-light bug. `bg-invert text-invert-fg` is the filled
-        // control; `bg-panel text-panel-fg` is the dark explainer block.
+        // light-on-light bug. `bg-invert text-invert-fg` is the filled control.
         invert: {
           DEFAULT: "var(--ew-invert-bg)",
           fg: "var(--ew-invert-fg)",
-        },
-        panel: {
-          DEFAULT: "var(--ew-panel)",
-          fg: "var(--ew-panel-fg)",
         },
 
         // The ink ramp. Each step has a contrast job: see the palette table on

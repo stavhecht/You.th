@@ -79,6 +79,9 @@ async def test_signup_hashes_the_password_off_the_event_loop(
         def add(self, _row: Any) -> None:
             pass
 
+        async def scalar(self, _statement: Any) -> None:
+            return None  # the address is free
+
         def begin_nested(self) -> Any:
             class _Nested:
                 async def __aenter__(self) -> None:

@@ -95,7 +95,7 @@ def test_the_trend_search_output_contract_is_unchanged() -> None:
 
 def test_the_trend_scoring_model_is_unchanged() -> None:
     settings = Settings()
-    assert TREND_SCORING_VERSION == "trend-v1"
+    assert TREND_SCORING_VERSION == "trend-v2"  # 2026-12-20: MIN_GROWTH_MENTIONS
     assert [
         settings.research_weight_momentum,
         settings.research_weight_coverage,

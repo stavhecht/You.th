@@ -2,11 +2,10 @@
  * Your profile: interests, folders, and the shelf.
  *
  * Signed out this is a pitch rather than a redirect. Bouncing a guest to
- * `/join` would lose the one thing that makes signing up make sense - seeing
+ * sign up would lose the one thing that makes signing up make sense - seeing
  * what the page would hold.
  *
- * The interests here are the same control as on the sign-up form and write
- * through the same PATCH. Changing them invalidates the feed, because the
+ * Sign-up does not ask for interests; they are picked here. Changing them invalidates the feed, because the
  * ordering is computed server-side and the cached pages are stale the moment
  * they change (see `ReaderAuthProvider.update`).
  */
@@ -20,6 +19,7 @@ import { ArticleCard } from "@/features/feed/ArticleCard";
 import { SKELETON_GRID, SKELETON_TILE } from "@/features/feed/styles";
 import { SUBJECTS, SUBJECT_LABELS } from "@/features/evidence/subject";
 import { readerInitials, useReader } from "@/features/reader/auth";
+import { useLoginPopup } from "@/features/shell/LoginPopup";
 import { useToast } from "@/features/shell/toast";
 import {
   CHECKBOX,
@@ -388,7 +388,7 @@ function SuggestTopic() {
  * The newsletter choice, a copy of the account, and erasure - the controls the
  * privacy policy promises are here.
  *
- * The newsletter box is the withdrawal half of the opt-in on `/join`: consent
+ * The newsletter box is the withdrawal half of the opt-in at sign-up: consent
  * has to be as easy to take back as it was to give (GDPR Art 7(3)), and before
  * this the profile only *displayed* "newsletter on".
  *
@@ -546,6 +546,7 @@ function YourData() {
 }
 
 function GuestState() {
+  const openLogin = useLoginPopup();
   return (
     <main className={WIDE_PAGE}>
       <Link to="/" className={PAGE_BACK_LINK}>
@@ -569,9 +570,9 @@ function GuestState() {
           keeps your folders across devices and moves the subjects you care
           about to the top, without hiding anything else.
         </p>
-        <Link to="/join" className={PILL_BUTTON}>
+        <button type="button" onClick={() => openLogin("signup")} className={PILL_BUTTON}>
           Create an account
-        </Link>
+        </button>
       </div>
     </main>
   );

@@ -143,7 +143,7 @@ class ArticleOut(CamelModel):
 
 
 #: Each class a reader's new password must contain, with the words the 422
-#: names it by. The join form restates these (`frontend/src/routes/join.tsx`);
+#: names it by. The sign-up form restates these (`frontend/src/lib/password.ts`);
 #: the two lists must change together, or the form passes a password the
 #: server refuses.
 PASSWORD_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (

@@ -4,6 +4,8 @@
     python -m scripts.trend_search --category sleep_recovery --source rss --source news
     python -m scripts.trend_search --query "mouth taping" --json result.json
     python -m scripts.trend_search --apply                  # queue a real research run
+    python -m scripts.trend_search --db-history             # with earlier runs' topic history
+    python -m scripts.trend_search --json r.json --candidates c.json  # + all candidates
 
 **The dry run makes the network calls and writes nothing.** It runs the trend
 half of a research run — collect, normalise, cluster, history, enrich, score,
@@ -13,6 +15,10 @@ database writes. Novelty still reads what was already written (read-only)
 when the database is reachable. Use it to see what a source returns today,
 whether a feed still answers, and how a change to scoring or clustering moves
 the ranking — without spending a research run or touching the desk.
+
+``--db-history`` reads earlier runs' topics and observations from the database
+(read only), so the ``history`` momentum signal is measured as a scheduled run
+would measure it. Without it every topic looks new.
 
 ``--apply`` does not run anything here. It queues a research run exactly as
 the desk's button does (``service.start_research_run``), and the worker picks
@@ -48,7 +54,12 @@ from app.research.contracts import (
 )
 from app.research.factory import build_research_deps
 from app.research.graph import ResearchAgent
-from app.research.trends.history import InMemoryTopicStore
+from app.research.trends.history import (
+    InMemoryTopicStore,
+    KnownTopic,
+    ResolvedTopic,
+    TopicRef,
+)
 from app.research.trends.sources.rss import InMemoryFeedStore
 from app.retrieval.factory import build_http_client
 
@@ -71,6 +82,31 @@ async def _history(since: datetime) -> list[PastTopic]:
     except Exception as exc:  # no database is a fine way to run a dry run
         print(f"(novelty history unavailable: {exc.__class__.__name__})")
         return []
+
+
+class StoredHistory(InMemoryTopicStore):
+    """Reads earlier runs' topics and observations from the database and writes nothing.
+
+    A topic already in ``research_topics`` keeps its id and observations, so the
+    ``history`` momentum signal can be measured; a new one lives in memory.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._db = service.PostgresTopicStore(get_session_factory())
+
+    async def known(self, since: datetime) -> list[KnownTopic]:
+        return await self._db.known(since)
+
+    async def resolve(
+        self, refs: list[TopicRef], *, now: datetime, exclude_run: str
+    ) -> dict[str, ResolvedTopic]:
+        stored = await self._db.stored([r.topic_key for r in refs], exclude_run=exclude_run)
+        new = [r for r in refs if r.topic_key not in stored]
+        return {**await super().resolve(new, now=now, exclude_run=exclude_run), **stored}
+
+    async def recent_runs(self, since: datetime, *, exclude_run: str) -> list[str]:
+        return await self._db.recent_runs(since, exclude_run=exclude_run)
 
 
 def _print(state: ResearchState) -> None:
@@ -125,6 +161,16 @@ async def _run() -> int:
     parser.add_argument("--topics", type=int, help="topics to shortlist")
     parser.add_argument("--max-requests", type=int, help="per-source request budget")
     parser.add_argument("--json", type=Path, help="write the trend result here")
+    parser.add_argument(
+        "--candidates",
+        type=Path,
+        help="write every candidate's metrics and score breakdown here, turned-away ones too",
+    )
+    parser.add_argument(
+        "--db-history",
+        action="store_true",
+        help="read earlier runs' topic history from the database (read only)",
+    )
     args = parser.parse_args()
 
     settings = get_settings()
@@ -157,7 +203,7 @@ async def _run() -> int:
             http,
             config,
             history=_history,
-            topics=InMemoryTopicStore(),
+            topics=StoredHistory() if args.db_history else InMemoryTopicStore(),
             feeds=InMemoryFeedStore(),
         )
 
@@ -174,6 +220,18 @@ async def _run() -> int:
     if args.json and state.trend_summary is not None:
         args.json.write_text(json.dumps(state.trend_summary, indent=2))
         print(f"\nwrote {args.json}")
+    if args.candidates:
+        rows = [
+            c.model_dump(
+                mode="json",
+                include={"canonical_topic", "subject", "outcome", "category",
+                         "reader_question", "status", "discard_reason", "metrics",
+                         "in_enrich_pool", "scores"},
+            )
+            for c in state.candidates
+        ]
+        args.candidates.write_text(json.dumps(rows, indent=2))
+        print(f"wrote {args.candidates}")
     return 1 if state.failed else 0
 
 

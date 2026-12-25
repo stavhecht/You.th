@@ -10,6 +10,7 @@ from app.research.trends.contracts import (
     SourceType,
     TopicMetrics,
     TrendScores,
+    VolumeWindows,
     WindowCounts,
 )
 from app.research.trends.documents import make_item
@@ -22,7 +23,7 @@ from app.research.trends.history import (
     repeat_reason,
     topic_key,
 )
-from app.research.trends.metrics import questions_in, window_counts
+from app.research.trends.metrics import feed_counts, questions_in, window_counts
 
 NOW = datetime(2026, 10, 12, 8, tzinfo=UTC)
 
@@ -159,9 +160,90 @@ def test_window_counts_split_at_the_boundary_and_unknown_when_truncated() -> Non
     assert window_counts("n", items, boundary, truncated=True).previous is None
 
 
+def _entry(feed: str, days_ago: float, title: str = "creatine for women"):
+    item = make_item(
+        source_name="rss",
+        source_type=SourceType.FEED,
+        title=title,
+        url=f"https://{feed}.example/{days_ago}",
+        published_at=NOW - timedelta(days=days_ago),
+        collected_at=NOW,
+        seed=feed,
+    )
+    assert item is not None
+    return item
+
+
+def test_feed_counts_compare_two_windows_over_feeds_that_reach_back() -> None:
+    start = NOW - timedelta(days=7)
+    long_feed = [
+        _entry("long", 1), _entry("long", 2), _entry("long", 3),  # this week
+        _entry("long", 9),  # last week
+        _entry("long", 30),  # older than both windows: never counted
+        _entry("long", 4, title="sauna and sleep"),  # another subject
+    ]
+    # Only five days deep: it cannot say whether last week was quiet, so it adds nothing.
+    short_feed = [_entry("short", 0.5), _entry("short", 5)]
+    counts = feed_counts([*long_feed, *short_feed], "creatine", start, 7)
+    assert counts == WindowCounts(source="rss", recent=3, previous=1)
+
+
+def test_feed_counts_are_unknown_not_zero() -> None:
+    start = NOW - timedelta(days=7)
+    assert feed_counts([_entry("short", 1), _entry("short", 5)], "creatine", start, 7) is None
+    deep = [_entry("long", 1), _entry("long", 20)]
+    assert feed_counts(deep, "ashwagandha", start, 7) is None  # never mentioned
+    assert feed_counts(deep, "creatine", start, 7) is None  # one article: not a rise
+    assert feed_counts(deep, " ", start, 7) is None
+
+
 def test_headlines_are_questions_only_with_a_question_mark() -> None:
     found = questions_in(
         ["how much creatine per day", "creatine loading phase"],
         ["What the new research says about creatine", "Is creatine safe for teens?"],
     )
     assert found == ["how much creatine per day", "Is creatine safe for teens?"]
+
+
+def test_wikipedia_views_are_never_read_as_news_volume() -> None:
+    from app.research.trends.metrics import SourceEnrichment, TopicInputs, build_metrics
+
+    views = VolumeWindows(source="wikipedia", recent=900, baseline=300, baseline_windows=4)
+    news = VolumeWindows(source="gdelt", recent=12, baseline=6, baseline_windows=4)
+    run = TopicInputs(
+        items=[], stories=[], story_of={}, window_start=NOW - timedelta(days=7),
+        window_end=NOW, window_days=7, applicable={"pageviews", "news_volume"},
+        discovery_types=set(), news_discovery_sources=0, duplicate_threshold=0.8,
+    )
+    enrichment = {  # Wikipedia first: order must not decide which is which
+        "wikipedia": SourceEnrichment("wikipedia", SourceType.SEARCH, True, volume=views),
+        "gdelt": SourceEnrichment("gdelt", SourceType.NEWS, True, volume=news),
+    }
+    m = build_metrics(
+        run=run, item_ids=[], subject="creatine", outcome="", queries=[], search=None,
+        enrichment=enrichment, history=None, novelty_similarity=None,
+    )
+    assert m.news_volume == news and m.pageviews == views
+    assert "search" in m.source_types
+
+
+def test_no_wikipedia_article_is_not_applicable_but_a_failure_still_counts() -> None:
+    from app.research.trends.metrics import SourceEnrichment, TopicInputs, build_metrics
+
+    run = TopicInputs(
+        items=[], stories=[], story_of={}, window_start=NOW - timedelta(days=7),
+        window_end=NOW, window_days=7, applicable={"pageviews", "pageview_level", "video"},
+        discovery_types=set(), news_discovery_sources=0, duplicate_threshold=0.8,
+    )
+
+    def applicable(enrichment: dict[str, SourceEnrichment]) -> list[str]:
+        return build_metrics(
+            run=run, item_ids=[], subject="walking soccer", outcome="", queries=[],
+            search=None, enrichment=enrichment, history=None, novelty_similarity=None,
+        ).applicable
+
+    signals = frozenset({"pageviews", "pageview_level"})
+    no_article = SourceEnrichment("wikipedia", SourceType.SEARCH, not_applicable=signals)
+    assert applicable({"wikipedia": no_article}) == ["video"]
+    # a request that failed records nothing: still applicable, so coverage says it is missing
+    assert applicable({}) == ["pageview_level", "pageviews", "video"]

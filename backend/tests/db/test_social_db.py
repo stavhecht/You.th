@@ -1,15 +1,13 @@
-"""Social listening and product discovery against real Postgres (``youth_test``).
+"""Social listening and product discovery against real Postgres.
 
-The daily and weekly runs read whole tables, so these tests run on the
-end-to-end database, never the dev one, and empty only the new modules' tables
-(``SOCIAL_TABLES``) around each test. Skipped when ``youth_test`` is absent or
-lacks the social tables — **a skipped run verifies none of this**. Every external
-API is a fake; no request leaves the process.
+The daily and weekly runs read whole tables, so these tests empty the
+new modules' tables (``SOCIAL_TABLES``) around each test; ``tests/conftest.py``
+keeps them off the dev database. Skipped without Postgres — **a skipped run
+verifies none of this**. Every external API is a fake; no request leaves the process.
 """
 
 from __future__ import annotations
 
-import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -17,7 +15,6 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -59,9 +56,7 @@ from app.social.store import RunReport, load_coverage, prune, save_video, upsert
 from app.social.weekly import LiteratureCheck, analyse_week
 from app.social.youtube import VideoRecord
 
-URL = os.environ.get("SOCIAL_TEST_DATABASE_URL") or make_url(get_settings().database_url).set(
-    database="youth_test"
-)
+URL = get_settings().database_url
 SOCIAL_TABLES = (
     "collection_runs, social_posts, social_post_observations, social_topics, "
     "social_post_topics, text_readings, social_candidates, products, product_observations"
@@ -78,8 +73,8 @@ async def factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
             await connection.execute(sa.text("SELECT 1 FROM collection_runs LIMIT 1"))
     except Exception:
         await engine.dispose()
-        pytest.skip(f"no youth_test database with the social tables at {URL}")
-    assert name.endswith("_test"), f"refusing to truncate {name!r}: not a *_test database"
+        pytest.skip(f"no database with the social tables at {URL}")
+    assert "test" in name, f"refusing to truncate {name!r}: not a test database"
     truncate = sa.text(f"TRUNCATE {SOCIAL_TABLES} RESTART IDENTITY CASCADE")
     async with engine.begin() as connection:
         await connection.execute(truncate)

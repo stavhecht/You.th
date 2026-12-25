@@ -66,25 +66,33 @@ export function freshEmail(label: string): string {
   return `${label}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@e2e.test`;
 }
 
-/** Leaves the onboarding quiz open over the feed. */
-export async function signUpToQuiz(page: Page, email: string, name = "Ada"): Promise<Locator> {
-  await page.goto("/join");
+/** Fill and send the sign-up form in the open popup. */
+export async function fillSignUp(page: Page, email: string, name = "Ada"): Promise<void> {
   await page.locator('input[name="displayName"]').fill(name);
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(READER_PASSWORD);
   await page.locator('input[name="confirmPassword"]').fill(READER_PASSWORD);
   await page.getByRole("button", { name: "Create account →" }).click();
-  await expect(page).toHaveURL("/");
+}
+
+/** Leaves the onboarding quiz open over the feed. */
+export async function signUpToQuiz(page: Page, email: string, name = "Ada"): Promise<Locator> {
+  await page.goto("/join");
+  await fillSignUp(page, email, name);
   const quiz = page.getByRole("dialog");
   await expect(quiz.getByRole("heading", { name: "Which areas interest you most?" })).toBeVisible();
   return quiz;
 }
 
-export async function signUp(page: Page, email: string, name = "Ada"): Promise<void> {
-  const quiz = await signUpToQuiz(page, email, name);
+export async function skipQuiz(page: Page): Promise<void> {
   // Waited for: a page.goto straight after would abort the request.
   const saved = page.waitForResponse((r) => r.url().endsWith("/me/onboarding") && r.ok());
-  await quiz.getByRole("button", { name: "Skip all questions" }).click();
+  await page.getByRole("button", { name: "Skip all questions" }).click();
   await saved;
-  await expect(quiz).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeHidden();
+}
+
+export async function signUp(page: Page, email: string, name = "Ada"): Promise<void> {
+  await signUpToQuiz(page, email, name);
+  await skipQuiz(page);
 }

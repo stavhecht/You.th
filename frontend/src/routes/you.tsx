@@ -2,7 +2,7 @@
  * Your profile: content preferences, folders, and the shelf.
  *
  * Signed out this is a pitch rather than a redirect. Bouncing a guest to
- * `/join` would lose the one thing that makes signing up make sense - seeing
+ * sign up would lose the one thing that makes signing up make sense - seeing
  * what the page would hold.
  *
  * The preferences are the onboarding quiz's answers. Changing them opens the same
@@ -20,6 +20,7 @@ import { SKELETON_GRID, SKELETON_TILE } from "@/features/feed/styles";
 import { NO_ANSWERS } from "@/features/onboarding/rules";
 import { useOnboarding } from "@/features/onboarding/OnboardingProvider";
 import { readerInitials, useReader } from "@/features/reader/auth";
+import { useLoginPopup } from "@/features/shell/LoginPopup";
 import { useToast } from "@/features/shell/toast";
 import {
   CHECKBOX,
@@ -409,7 +410,7 @@ function SuggestTopic() {
  * The newsletter choice, a copy of the account, and erasure - the controls the
  * privacy policy promises are here.
  *
- * The newsletter box is the withdrawal half of the opt-in on `/join`: consent
+ * The newsletter box is the withdrawal half of the opt-in at sign-up: consent
  * has to be as easy to take back as it was to give (GDPR Art 7(3)), and before
  * this the profile only *displayed* "newsletter on".
  *
@@ -567,6 +568,7 @@ function YourData() {
 }
 
 function GuestState() {
+  const openLogin = useLoginPopup();
   return (
     <main className={WIDE_PAGE}>
       <Link to="/" className={PAGE_BACK_LINK}>
@@ -590,9 +592,9 @@ function GuestState() {
           keeps your folders across devices and moves what you care
           about to the top, without hiding anything else.
         </p>
-        <Link to="/join" className={PILL_BUTTON}>
+        <button type="button" onClick={() => openLogin("signup")} className={PILL_BUTTON}>
           Create an account
-        </Link>
+        </button>
       </div>
     </main>
   );

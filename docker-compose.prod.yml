@@ -49,6 +49,9 @@ x-backend: &backend
 services:
   db:
     image: pgvector/pgvector:pg16
+    # Terse drops the DETAIL line, which quotes the row an error is about: a
+    # reader's address, or every column of it.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: youth
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}

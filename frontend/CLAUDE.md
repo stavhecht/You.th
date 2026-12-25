@@ -29,11 +29,13 @@ mirroring a Next `app/` tree one-for-one, and keep `window` out of render paths 
 route level.
 
 **Two route groups that share only `App.tsx`.** The public site (`/`, `/a/:slug`, `/about`,
-`/join`, `/forgot-password`, `/you`, `/contact`, `/privacy`, `/terms`, `/accessibility`) renders under `PublicLayout` — site bar, category drawer, mobile
-tab bar. There is no sign-in page (2026-12-07): signing in, and asking for a reset link, is
-the one `LoginPopup`, opened with `useLoginPopup()`. `/forgot-password` is only where the
+`/forgot-password`, `/you`, `/contact`, `/privacy`, `/terms`, `/accessibility`) renders under `PublicLayout` — site bar, category drawer, mobile
+tab bar. There is no sign-in page (2026-12-07) and no sign-up page (2026-12-25): signing in, creating
+an account (`features/reader/SignupForm.tsx`) and asking for a reset link are
+the one `LoginPopup`, opened with `useLoginPopup()`. Sign-up asks for no interests:
+the onboarding quiz opens right after it, on whatever page the reader was on. `/forgot-password` is only where the
 reset email's `?token=` link lands; the backend builds that URL, so the path must stay.
-`/signin` survives only as `SignInRedirect` (old bookmarks, saved logins): the feed with the
+`/signin` and `/join` survive only as `PopupRedirect` (old bookmarks, saved logins): the feed with the
 popup open. The popup is a native `<dialog>`; a backdrop click closes it only when the pointer
 also went *down* on the backdrop, because a drag out of a field lands on the dialog too and
 lost the typed password. Google's button needs `accounts.google.com/gsi/` in the production

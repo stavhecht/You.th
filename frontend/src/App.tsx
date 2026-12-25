@@ -7,7 +7,7 @@
  *   /              -> app/(public)/page.tsx
  *   /a/:slug       -> app/(public)/a/[slug]/page.tsx
  *   /about         -> app/(public)/about/page.tsx
- *   /join, /you    -> app/(public)/...
+ *   /you           -> app/(public)/...
  *   /contact       -> app/(public)/contact/page.tsx
  *   /privacy, /terms, /accessibility -> app/(public)/...
  *   /review/*      -> app/(review)/...  (noindex, authenticated)
@@ -35,7 +35,7 @@ import { ReaderAuthProvider } from "./features/reader/auth";
 import { ErrorBoundary } from "./features/shell/ErrorBoundary";
 import { PublicLayout } from "./features/shell/PublicLayout";
 import { ROUTE_MESSAGE } from "./features/shell/styles";
-import { LoginPopupProvider, SignInRedirect } from "./features/shell/LoginPopup";
+import { LoginPopupProvider, PopupRedirect } from "./features/shell/LoginPopup";
 import { ToastProvider } from "./features/shell/toast";
 import { AboutRoute } from "./routes/about";
 import { AccessibilityRoute } from "./routes/accessibility";
@@ -43,7 +43,6 @@ import { ArticleRoute } from "./routes/article";
 import { ContactRoute } from "./routes/contact";
 import { FeedRoute } from "./routes/feed";
 import { ForgotPasswordRoute } from "./routes/forgot-password";
-import { JoinRoute } from "./routes/join";
 import { NotFoundRoute } from "./routes/not-found";
 import { PrivacyRoute } from "./routes/privacy";
 import { TermsRoute } from "./routes/terms";
@@ -74,8 +73,8 @@ export function App() {
               <Route path="/" element={<FeedRoute />} />
               <Route path="/a/:slug" element={<ArticleRoute />} />
               <Route path="/about" element={<AboutRoute />} />
-              <Route path="/join" element={<JoinRoute />} />
-              <Route path="/signin" element={<SignInRedirect />} />
+              <Route path="/join" element={<PopupRedirect view="signup" />} />
+              <Route path="/signin" element={<PopupRedirect view="signin" />} />
               <Route path="/forgot-password" element={<ForgotPasswordRoute />} />
               <Route path="/verify" element={<VerifyRoute />} />
               <Route path="/you" element={<YouRoute />} />

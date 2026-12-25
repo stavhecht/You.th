@@ -4,7 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 
-import { PUBLISHED, READER_PASSWORD, expect, freshEmail, signUp, signUpToQuiz, test } from "./fixtures";
+import { PUBLISHED, READER_PASSWORD, expect, fillSignUp, freshEmail, signUp, signUpToQuiz, test } from "./fixtures";
 
 const quizOf = (page: Page) => page.getByRole("dialog");
 const pick = (page: Page, name: string) => quizOf(page).getByRole("button", { name, exact: true });
@@ -193,11 +193,8 @@ test("a failed save keeps the answers, and nothing closes the quiz while saving"
 test("questions that cannot load never block the site", async ({ page }) => {
   await page.route("**/api/onboarding/config", (route) => route.fulfill({ status: 503, json: {} }));
   await page.goto("/join");
-  await page.locator('input[name="displayName"]').fill("Ada");
-  await page.locator('input[name="email"]').fill(freshEmail("down"));
-  await page.locator('input[name="password"]').fill(READER_PASSWORD);
-  await page.locator('input[name="confirmPassword"]').fill(READER_PASSWORD);
-  await page.getByRole("button", { name: "Create account →" }).click();
+  await fillSignUp(page, freshEmail("down"));
+  await expect(page.getByRole("link", { name: "Your profile" })).toBeVisible();
   await expect(page).toHaveURL("/");
   await page.waitForLoadState("networkidle");
   await expect(quizOf(page)).toBeHidden();

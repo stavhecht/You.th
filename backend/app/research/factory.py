@@ -28,7 +28,7 @@ from app.research.contracts import PastTopic, ResearchConfig
 from app.research.evidence import EvidenceDeps
 from app.research.providers.base import NewsProvider, WebSearchProvider, search_region
 from app.research.providers.brave import BraveSearchProvider
-from app.research.providers.news import NewsApiProvider
+from app.research.providers.news import CurrentsProvider, FallbackNewsProvider, NewsApiProvider
 from app.research.providers.scientific import (
     EuropePMCEvidenceProvider,
     PubMedEvidenceProvider,
@@ -47,6 +47,7 @@ from app.research.trends.sources.gdelt import (
     detect_gdelt_throttle,
 )
 from app.research.trends.sources.rss import FeedStateStore, RssSource
+from app.research.trends.sources.wikipedia import WikipediaSource
 from app.research.trends.sources.youtube import YouTubeSource, detect_youtube_quota
 from app.research.triage import LlamaCppTriageClient, OllamaTriageClient
 from app.retrieval.factory import (
@@ -60,6 +61,7 @@ logger = logging.getLogger(__name__)
 
 #: News API's free plan allows 100 requests a day; one a second is plenty.
 NEWS_API_RPS = 1.0
+CURRENTS_RPS = 1.0
 #: Publisher feeds: one request each per run, from many hosts.
 RSS_RPS = 2.0
 #: Google News RSS has no published limit; dev-only (non-commercial feed terms).
@@ -73,6 +75,8 @@ GDELT_RPS = 1 / 6
 BRAVE_RPS = 1.0
 #: YouTube is bounded by daily quota units, not rate; one a second is polite.
 YOUTUBE_RPS = 1.0
+#: Wikimedia sets no fixed limit and asks clients to wait for each answer.
+WIKIPEDIA_RPS = 2.0
 
 
 def source_client(
@@ -110,18 +114,24 @@ def source_client(
 def build_news_provider(
     settings: Settings, http: httpx.AsyncClient, region: str | None = None
 ) -> NewsProvider | None:
-    """News API in all environments; DuckDuckGo news fallback in development only."""
+    """News API, then Currents, in all environments; DuckDuckGo news in development only."""
     has_news_api = settings.news_api_enabled and bool(settings.news_api_key)
-    news_api = (
-        NewsApiProvider(
+    keyed: list[NewsProvider] = []
+    if has_news_api:
+        keyed.append(NewsApiProvider(
             throttled_client(settings, http, "news_api", NEWS_API_RPS), settings.news_api_key
-        )
-        if has_news_api
-        else None
-    )
+        ))
+    if settings.currents_api_key:
+        keyed.append(CurrentsProvider(
+            throttled_client(settings, http, "currents", CURRENTS_RPS),
+            settings.currents_api_key,
+        ))
+    news_api: NewsProvider | None = keyed[0] if keyed else None
+    if len(keyed) == 2:
+        news_api = FallbackNewsProvider(keyed[0], keyed[1])
     if settings.environment == "production":
         return news_api
-    from app.research.providers.news import DuckDuckGoNewsProvider, FallbackNewsProvider
+    from app.research.providers.news import DuckDuckGoNewsProvider
 
     target_region = region or search_region(settings.research_geo, settings.research_language)
     ddg = DuckDuckGoNewsProvider(region=target_region)
@@ -212,7 +222,9 @@ def build_trend_sources(
         if news_provider is not None:
             sources.append(NewsSearchSource(news_provider))
         else:
-            unavailable["news"] = "no NEWS_API_KEY configured (or NEWS_API_ENABLED=false)"
+            unavailable["news"] = (
+                "no NEWS_API_KEY or CURRENTS_API_KEY configured (or NEWS_API_ENABLED=false)"
+            )
     if "web" in enabled:
         web_provider = build_web_provider(settings, http)
         if web_provider is not None:
@@ -231,7 +243,29 @@ def build_trend_sources(
             )
         else:
             unavailable["youtube"] = "no YOUTUBE_API_KEY configured"
+    if "wikipedia" in enabled:
+        sources.append(
+            WikipediaSource(
+                source_client(settings, http, "wikipedia", WIKIPEDIA_RPS),
+                contact=settings.public_site_url,
+            )
+        )
     return sources, unavailable
+
+
+def build_triage_client(settings: Settings) -> OllamaTriageClient | None:
+    """Triage runs on the local synthesis model (qwen2.5 by default, or Bonsai on
+    llama-server). On the hosted path it is skipped and the raw phrases are used:
+    one small call is not worth a second hosted integration."""
+    provider = settings.llm_provider.lower()
+    if provider == "ollama":
+        return OllamaTriageClient(
+            build_ollama_client(settings.ollama_base_url, settings.ollama_timeout_seconds),
+            settings.ollama_synthesis_model,
+        )
+    if provider == "llamacpp":
+        return LlamaCppTriageClient(llamacpp_chat(settings))
+    return None
 
 
 def build_research_deps(
@@ -245,18 +279,7 @@ def build_research_deps(
 ) -> tuple[TrendDeps, EvidenceDeps]:
     sources, unavailable = build_trend_sources(settings, http, config, feeds=feeds)
 
-    # Triage runs on the local synthesis model (qwen2.5 by default, or Bonsai on
-    # llama-server). On the hosted path it is skipped and the raw phrases are
-    # used — one small call is not worth a second hosted integration.
-    triage: OllamaTriageClient | None = None
-    provider = settings.llm_provider.lower()
-    if provider == "ollama":
-        triage = OllamaTriageClient(
-            build_ollama_client(settings.ollama_base_url, settings.ollama_timeout_seconds),
-            settings.ollama_synthesis_model,
-        )
-    elif provider == "llamacpp":
-        triage = LlamaCppTriageClient(llamacpp_chat(settings))
+    triage = build_triage_client(settings)
 
     embedder = None
     try:
@@ -272,6 +295,8 @@ def build_research_deps(
         sources=sources,
         unavailable=unavailable,
         triage=triage,
+        # No `review=triage`: on the labelled set the topic review refused 13 of 41
+        # good topics, the word lists 1 (CLAUDE.md, step 5). Pass it once it does better.
         embedder=embedder,
         history=history,
         topics=topics,

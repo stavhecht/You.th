@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -30,6 +30,11 @@ from app.retrieval.throttle import HttpClient
 logger = logging.getLogger(__name__)
 
 NEWS_API_URL = "https://newsapi.org/v2/everything"
+CURRENTS_URL = "https://api.currentsapi.services/v1/search"
+#: The free plan's longest search; a longer one is silently clamped.
+CURRENTS_SPAN_DAYS = 7
+#: Pages read per span. 3 x 20 covers a busy topic's week on the free plan.
+CURRENTS_MAX_PAGES = 3
 #: News API's page ceiling. A run makes one request per candidate, so a topic
 #: with more articles than this in the window reports ``previous`` as unknown.
 NEWS_API_PAGE_SIZE = 100
@@ -89,6 +94,102 @@ class NewsApiProvider:
             total=int(total) if isinstance(total, int) else len(articles),
             articles=articles,
         )
+
+
+class CurrentsProvider:
+    """Currents API search (``api.currentsapi.services/v1/search``), allowed in production.
+
+    Every self-service plan, the free one included, allows commercial use with
+    attribution and a link to the article (checked 2026-12-20). The free plan:
+    250 requests a day, 20 results a page, 30 days of history and **at most
+    seven days per search**. Currents applies a plan limit by answering 200
+    with a ``notices`` list, not an error: a 14-day search would come back
+    clamped to 7 days and read last week as empty, a fake surge. So each
+    request spans at most ``CURRENTS_SPAN_DAYS``, a span is paged at most
+    ``CURRENTS_MAX_PAGES`` times, and a span whose last page was full, or any
+    notice, makes the result truncated (``total`` above the articles), which the
+    adapter turns into an unknown earlier window.
+    """
+
+    name = "currents"
+
+    def __init__(self, http: HttpClient, api_key: str, *, page_size: int = 20) -> None:
+        self._http = http
+        self._api_key = api_key
+        self._page_size = page_size
+
+    async def search(
+        self, terms: list[str], *, since: date, until: date, language: str
+    ) -> NewsResults:
+        articles: list[NewsArticle] = []
+        truncated = False
+        start = since
+        while start <= until:
+            end = min(until, start + timedelta(days=CURRENTS_SPAN_DAYS - 1))
+            found, full = await self._span(terms, start, end, language)
+            articles.extend(found)
+            truncated = truncated or full
+            start = end + timedelta(days=1)
+        unique = list({a.url: a for a in articles}.values())
+        unique.sort(
+            key=lambda a: a.published_at or datetime.min.replace(tzinfo=UTC), reverse=True
+        )
+        return NewsResults(
+            source=self.name, total=len(unique) + (1 if truncated else 0), articles=unique
+        )
+
+    async def _span(
+        self, terms: list[str], start: date, end: date, language: str
+    ) -> tuple[list[NewsArticle], bool]:
+        """One span's articles, and whether it may hold more than were read."""
+        found: list[NewsArticle] = []
+        for page in range(1, CURRENTS_MAX_PAGES + 1):
+            params = {
+                "keywords": currents_query(terms),
+                "language": language,
+                "start_date": f"{start.isoformat()}T00:00:00Z",
+                "end_date": f"{(end + timedelta(days=1)).isoformat()}T00:00:00Z",
+                "page_number": str(page),
+                "page_size": str(self._page_size),
+            }
+            payload = await self._get(params, f"currents search for {terms!r}")
+            batch = [
+                NewsArticle(
+                    title=str(item.get("title") or "").strip(),
+                    url=str(item.get("url") or ""),
+                    source=item.get("author") or None,
+                    published_at=_parse_currents_time(item.get("published")),
+                )
+                for item in payload.get("news") or []
+                if isinstance(item, dict) and item.get("title") and item.get("url")
+            ]
+            found.extend(batch)
+            if payload.get("notices"):
+                return found, True  # a plan limit was applied: counts are not the span's
+            if len(batch) < self._page_size:
+                return found, False
+        return found, True
+
+    async def _get(self, params: dict[str, str], what: str) -> dict[str, Any]:
+        try:
+            response = await self._http.get(
+                CURRENTS_URL, params=params, headers={"Authorization": self._api_key}
+            )
+        except (httpx.HTTPError, ProviderError) as exc:
+            raise ProviderUnavailable(f"{what} failed: {exc}") from exc
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderUnavailable(f"{what}: non-JSON response") from exc
+        if not isinstance(payload, dict):
+            raise ProviderUnavailable(f"{what}: unexpected JSON")
+        if response.status_code >= 400 or payload.get("status") != "ok":
+            message = payload.get("message") or payload.get("msg")
+            raise ProviderUnavailable(
+                f"{what}: answered {response.status_code}: {message}",
+                permanent=response.status_code in (401, 403),
+            )
+        return payload
 
 
 class DuckDuckGoNewsProvider:
@@ -176,6 +277,21 @@ class FallbackNewsProvider:
                 )
                 self._primary_down = True
         return await self._fallback.search(terms, since=since, until=until, language=language)
+
+
+def currents_query(terms: list[str]) -> str:
+    """``["vitamin d", "sleep"]`` -> ``"vitamin d" sleep``: every term, phrases quoted."""
+    return news_api_query(terms).replace(" AND ", " ")
+
+
+def _parse_currents_time(value: object) -> datetime | None:
+    """Currents writes ``2026-12-19 10:00:00 +0000``."""
+    if isinstance(value, str):
+        try:
+            return datetime.strptime(value, "%Y-%m-%d %H:%M:%S %z")
+        except ValueError:
+            pass
+    return _parse_time(value)
 
 
 def news_api_query(terms: list[str]) -> str:

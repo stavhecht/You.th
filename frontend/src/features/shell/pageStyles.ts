@@ -1,5 +1,5 @@
 /**
- * Names for the four standing public pages - About, Join, You, Let us know.
+ * Names for the standing public pages - About, You, Let us know - and the account popup.
  *
  * These share a shape the feed and the article do not: a narrow measure, a
  * "← Feed" escape at the top, and forms. Keeping their names together rather
@@ -119,20 +119,6 @@ export function chip(active: boolean): string {
 }
 
 export const CHIP_COUNT = "text-[11.5px] opacity-60";
-
-/* ── the two-column pages (Join, Let us know) ───────────────────────────── */
-
-export const SPLIT =
-  "mx-auto grid max-w-[1040px] grid-cols-1 gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-14";
-
-/** The dark explainer beside the sign-up form. */
-export const PANEL = "self-start rounded-panel bg-panel px-8 py-[34px] text-panel-fg";
-export const PANEL_LABEL =
-  "mb-[22px] font-body text-label-sm font-bold uppercase tracking-[0.14em] opacity-60";
-export const PANEL_LIST = "flex flex-col gap-5";
-export const PANEL_ITEM_TITLE = "mb-[5px] font-heading text-[15px] font-bold";
-export const PANEL_ITEM_BODY = "font-body text-[13px] leading-[1.55] opacity-75";
-export const PANEL_DIVIDER = "h-px bg-current opacity-20";
 
 /* ── the profile page ───────────────────────────────────────────────────── */
 

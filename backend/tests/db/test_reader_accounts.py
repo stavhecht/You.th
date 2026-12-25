@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_settings
@@ -187,19 +188,29 @@ async def test_signup_creates_a_default_folder(session: AsyncSession) -> None:
     assert folders[0]["count"] == 0
 
 
+@pytest.mark.parametrize("raced", [False, True])
 async def test_a_second_signup_for_the_same_email_is_refused(
-    session: AsyncSession,
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, raced: bool
 ) -> None:
+    """Without an INSERT, whose failure puts the address in Postgres's log; and
+    by the unique index when another signup lands after the check."""
     reader = await _make_reader(session)
     service = ReaderService(session)
+    if raced:
 
-    with pytest.raises(ReaderError):
+        async def _not_there_yet(_statement: Any) -> None:
+            return None
+
+        monkeypatch.setattr(session, "scalar", _not_there_yet)
+
+    with pytest.raises(ReaderError) as refused:
         await service.signup(
             email=reader.email.upper(),  # the unique index is on lower(email)
             password="another-sufficiently-long-password",
             display_name="Someone else",
         )
 
+    assert isinstance(refused.value.__cause__, IntegrityError) is raced
     # The savepoint did its job: the session is still usable afterwards.
     assert await service.get(reader.id)
 

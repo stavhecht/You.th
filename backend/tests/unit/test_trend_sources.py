@@ -41,6 +41,7 @@ from app.research.trends.sources.gdelt import (
 )
 from app.research.trends.sources.google_news import GoogleNewsSource, google_news_query
 from app.research.trends.sources.rss import FeedState, InMemoryFeedStore, RssSource
+from app.research.trends.sources.wikipedia import WikipediaSource, content_words, names_subject
 from app.research.trends.sources.youtube import YouTubeSource, detect_youtube_quota
 from app.retrieval.base import RateLimited
 from app.retrieval.throttle import RateLimiter, ThrottledClient
@@ -551,3 +552,86 @@ def test_api_text_is_unescaped() -> None:
     assert clean_text("Costco Supplements: What&#39;s Worth Buying? &amp; more") == (
         "Costco Supplements: What's Worth Buying? & more"
     )
+
+
+# --- Wikipedia pageviews ------------------------------------------------------
+
+
+def _views(article: str, start: datetime, counts: list[int | None]) -> dict[str, Any]:
+    """The Pageviews API's shape; ``None`` leaves that day out, as the API does."""
+    return {
+        "items": [
+            {"article": article, "timestamp": f"{start + timedelta(days=n):%Y%m%d}00",
+             "views": count}
+            for n, count in enumerate(counts)
+            if count is not None
+        ]
+    }
+
+
+async def test_wikipedia_reads_the_article_and_stops_at_the_last_published_day() -> None:
+    since = datetime(2026, 11, 20, tzinfo=UTC)
+    search = {"pages": [
+        {"key": "Gut_(disambiguation)", "title": "Gut",
+         "description": "Topics referred to by the same term"},
+        {"key": "Gut_microbiota", "title": "Gut microbiota", "description": "Gut microbes"},
+    ]}
+    views = _views("Gut_microbiota", since, [100] * 14 + [None] + [100] * 6 + [300] * 7)
+    http = _Scripted(_response(200, json_body=search), _response(200, json_body=views))
+    query = SourceQuery(since=since, until=datetime(2026, 12, 20, 9, tzinfo=UTC),
+                        terms=("gut microbiome", "mood"))
+    series = await WikipediaSource(http, contact="https://you.example").volume(query)
+
+    assert http.calls[0]["params"]["q"] == "gut microbiome"  # the subject, not the outcome
+    assert "/Gut_microbiota/daily/20261120/20261220" in http.calls[1]["url"]
+    assert "you.example" in http.calls[1]["headers"]["User-Agent"]
+    assert series.dates[-1].isoformat() == "2026-12-17"  # not filled to today
+    by_day = dict(zip(series.dates, series.values, strict=True))
+    assert by_day[datetime(2026, 12, 4).date()] == 0.0  # omitted inside an answer
+    windows = volume_windows(series, window_days=7, until=query.until)
+    assert windows.recent == 2100.0 and windows.baseline is not None
+    assert windows.baseline < windows.recent
+
+
+async def test_wikipedia_with_no_article_naming_the_subject_is_empty_not_zero() -> None:
+    search = {"pages": [{"key": "Pedometer", "title": "Pedometer", "description": "Device"}]}
+    http = _Scripted(_response(200, json_body=search))
+    query = SourceQuery(since=NOW - timedelta(days=90), until=NOW,
+                        terms=("step count recommendations",))
+    series = await WikipediaSource(http, contact="x").volume(query)
+    assert series.values == [] and len(http.calls) == 1  # no views request spent
+
+
+async def test_wikipedia_article_with_no_views_in_the_span_is_empty() -> None:
+    search = {"pages": [{"key": "Creatine", "title": "Creatine"}]}
+    http = _Scripted(_response(200, json_body=search), _response(404, json_body={}))
+    series = await WikipediaSource(http, contact="x").volume(WEEK)
+    assert series.values == []
+
+
+async def test_wikipedia_failure_is_unavailable_not_empty() -> None:
+    http = _Scripted(_response(503, content=b"down"))
+    with pytest.raises(ProviderUnavailable):
+        await WikipediaSource(http, contact="x").volume(WEEK)
+
+
+def test_wikipedia_title_must_name_the_subject() -> None:
+    assert names_subject(content_words("gut microbiome"), "Gut microbiota")  # by stem
+    loose = content_words("magnesium supplements")
+    assert not names_subject(loose, "Magnesium")
+    assert names_subject(loose, "Magnesium", strict=False)  # first word kept
+    for title in ("Sleep apnea", "Magnet"):
+        assert not names_subject(content_words("magnesium for sleep"), title, strict=False)
+    assert not names_subject(content_words("creatine"), "Creatinine", strict=False)
+
+
+async def test_wikipedia_prefers_a_title_naming_every_word() -> None:
+    search = {"pages": [
+        {"key": "Magnesium", "title": "Magnesium"},
+        {"key": "Magnesium_supplement", "title": "Magnesium supplement"},
+    ]}
+    http = _Scripted(_response(200, json_body=search), _response(200, json_body={"items": []}))
+    query = SourceQuery(since=NOW - timedelta(days=90), until=NOW,
+                        terms=("magnesium supplements",))
+    await WikipediaSource(http, contact="x").volume(query)
+    assert "/Magnesium_supplement/" in http.calls[1]["url"]

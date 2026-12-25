@@ -17,7 +17,7 @@
 
 import type { Subject } from "@/types/api";
 
-/** Drawer, picker and sign-up order. "Other" last: it is the "none of these fit" answer. */
+/** Drawer and picker order. "Other" last: it is the "none of these fit" answer. */
 export const SUBJECTS: readonly Subject[] = [
   "fitness",
   "nutrition",

@@ -1,18 +1,15 @@
 """The onboarding taxonomy: its seed, its constraints, and its pictures.
 
-Runs on ``youth_test``, not the dev database: it counts the seed, and dev may have
-options of its own. **A skipped run verifies none of this.** Everything is rolled back.
+**A skipped run verifies none of this.** Everything is rolled back.
 """
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -21,9 +18,7 @@ from app.domain.enums import TaxonomyType
 from app.domain.models import TaxonomyItem
 from scripts.prune_media import referenced_digests, referencing_texts
 
-URL = os.environ.get("SOCIAL_TEST_DATABASE_URL") or make_url(get_settings().database_url).set(
-    database="youth_test"
-)
+URL = get_settings().database_url
 MIGRATION = Path(__file__).parents[2] / "migrations" / "0003_onboarding.sql"
 
 

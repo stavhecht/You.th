@@ -347,3 +347,46 @@ def test_status_follows_momentum_and_history() -> None:
     assert status(falling, seen) is TrendStatus.DECLINING
     # First seen and flat is not "emerging": nothing rose.
     assert status(flat, None) is TrendStatus.PRELIMINARY
+
+
+def test_wikipedia_views_alone_measure_momentum_and_audience() -> None:
+    m = _metrics(
+        applicable=["pageviews", "pageview_level"],
+        search=None,
+        news_volume=None,
+        news_counts=[],
+        pageviews=VolumeWindows(source="wikipedia", recent=7_000, baseline=3_500,
+                                baseline_windows=11),
+    )
+    scores = scoring.score_from_metrics(m, WEIGHTS, min_data_coverage=0.0)
+    assert scores.insufficient is None
+    momentum = scores.dimensions["momentum"]
+    assert momentum.signals == {"pageviews": 75.0}  # 2x its baseline
+    assert scores.dimensions["audience"].signals["pageview_level"] is not None
+    assert scoring.trend_status(m, scores) is not TrendStatus.PRELIMINARY
+
+
+def test_views_without_a_baseline_are_unmeasured() -> None:
+    m = _metrics(
+        applicable=["pageviews"], search=None, news_volume=None, news_counts=[],
+        pageviews=VolumeWindows(source="wikipedia", recent=700, baseline=None,
+                                baseline_windows=1),
+    )
+    assert scoring.score_from_metrics(m, WEIGHTS, min_data_coverage=0.0).insufficient == (
+        "no momentum signal could be measured"
+    )
+
+
+def test_a_search_that_found_nothing_either_week_is_no_growth_reading() -> None:
+    nothing = _metrics(
+        applicable=["news_counts"], search=None, news_volume=None,
+        news_counts=[WindowCounts(source="news", recent=0, previous=0)],
+    )
+    scores = scoring.score_from_metrics(nothing, WEIGHTS, min_data_coverage=0.0)
+    assert scores.insufficient == "no momentum signal could be measured"  # not "flat"
+    assert scoring.trend_status(nothing, scores) is TrendStatus.PRELIMINARY
+
+    enough = nothing.model_copy(
+        update={"news_counts": [WindowCounts(source="news", recent=2, previous=1)]}
+    )
+    assert scoring.news_count_growth(enough) is not None

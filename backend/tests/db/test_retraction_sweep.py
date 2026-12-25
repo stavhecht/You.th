@@ -1,18 +1,16 @@
 """The weekly retraction sweep flags the articles citing a retracted paper.
 
-Needs ``youth_test``: the sweep commits, and the dev database's sources are
-real. The bibliographic databases are a fake that knows one paper.
+The sweep commits, so this needs the pytest database, never the dev one. The
+bibliographic databases are a fake that knows one paper.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 from collections.abc import AsyncIterator, Sequence
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -21,9 +19,7 @@ from app.retrieval.retraction_sweep import sweep
 from app.retrieval.retractions import PaperIdentity, RetractionChecker, RetractionVerdict
 from tests.db.test_feed_search import _draft
 
-URL = os.environ.get("SOCIAL_TEST_DATABASE_URL") or make_url(get_settings().database_url).set(
-    database="youth_test"
-)
+URL = get_settings().database_url
 
 
 class _OnePaperRetracted:

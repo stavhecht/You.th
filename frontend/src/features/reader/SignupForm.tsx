@@ -184,10 +184,13 @@ export function SignupForm({
       ) : null}
 
       {/* The notice at the point of collection (Israeli PPL s.11, GDPR
-          Art 13): what is collected, what for, and where the rest is. */}
+          Art 13): what is collected, what for, and where the rest is. It covers the
+          onboarding quiz too, which shows no notice of its own; so does GoogleNotice. */}
       <p className={COLLECTION_NOTICE}>
-        We use your email, name and password to run your account, and your
-        saves to keep your shelf, nothing else, and we never sell them. You can download or delete it all from your profile.
+        We use your email, name and password to run your account, your saves to keep
+        your shelf, and your quiz answers to order your feed, nothing else, and we never
+        sell them. The quiz is optional, and some answers can hint at your health. You can
+        download or delete it all from your profile.
         By creating an account you agree to the{" "}
         <Link to="/terms" onClick={onLeave} className="underline">
           terms

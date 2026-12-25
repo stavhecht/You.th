@@ -102,6 +102,8 @@ test("the popup's Create one opens the sign-up form on the page they were on", a
   const popup = page.getByRole("dialog", { name: "Create your account." });
   await expect(popup).toBeVisible();
   await expect(page).toHaveURL("/about");
+  // The quiz shows no notice of its own, so this one has to cover its answers.
+  await expect(popup.getByText(/quiz is optional, and some answers can hint at your health/)).toBeVisible();
 
   await fillSignUp(page, freshEmail("popup"));
   await expect(page.getByRole("link", { name: "Your profile" })).toBeVisible();

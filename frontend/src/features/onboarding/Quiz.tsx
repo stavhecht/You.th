@@ -46,7 +46,7 @@ import {
   optionMark,
   quizBar,
 } from "@/features/onboarding/styles";
-import { COLLECTION_NOTICE, FORM_ERROR } from "@/features/shell/pageStyles";
+import { FORM_ERROR } from "@/features/shell/pageStyles";
 import type { QuizAnswers, QuizConfig } from "@/types/api";
 
 interface QuizProps {
@@ -180,20 +180,6 @@ export function Quiz({
             onToggle={toggle}
           />
         ))}
-
-        {/* Said where the answers are given, before any is sent (Israeli PPL s.11,
-            GDPR Art 13). A new tab, so reading it does not lose the place. */}
-        {index === 0 ? (
-          <p className={COLLECTION_NOTICE}>
-            Your answers order your feed and are used for nothing else. Some can say
-            something about your health, so pick only what you are happy to share. You can
-            change or clear them on your profile. See the{" "}
-            <a href="/privacy" target="_blank" rel="noopener" className="underline">
-              privacy policy
-            </a>
-            .
-          </p>
-        ) : null}
       </div>
 
       <div className={QUIZ_FOOT}>

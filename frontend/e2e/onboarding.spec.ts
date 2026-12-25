@@ -264,6 +264,7 @@ test("a first Google sign-in gets the quiz, and the next one does not", async ({
   await page.addInitScript((address) => Object.assign(window, { googleEmail: address }), email);
   const withGoogle = async () => {
     await page.getByRole("banner").getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByText(/optional quiz follows; its answers only order your feed/)).toBeVisible();
     await page.getByRole("button", { name: "Continue with Google" }).click();
   };
   await page.goto("/");

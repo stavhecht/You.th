@@ -50,7 +50,7 @@ variable "settings" {
 }
 
 variable "secrets" {
-  description = "Secret app settings by env name: SMTP_USER, SMTP_PASSWORD, PUBMED_API_KEY, YOUTUBE_API_KEY, BRAVE_SEARCH_API_KEY, OPENALEX_API_KEY, NEWS_API_KEY, IMAGE_GEN_KEY, GOOGLE_CLIENT_ID."
+  description = "Secret app settings by env name: SMTP_USER, SMTP_PASSWORD, PUBMED_API_KEY, YOUTUBE_API_KEY, BRAVE_SEARCH_API_KEY, OPENALEX_API_KEY, NEWS_API_KEY, CURRENTS_API_KEY, IMAGE_GEN_KEY, GOOGLE_CLIENT_ID."
   type        = map(string)
   default     = {}
   sensitive   = true

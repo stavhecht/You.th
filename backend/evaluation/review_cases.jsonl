@@ -29,18 +29,18 @@
 {"run": "prod-2026-12-21", "topic": "Breaking through brain fog", "subject": "brain fog", "outcome": "mental clarity", "category": "wellness", "label": "keep"}
 {"run": "prod-2026-12-21", "topic": "Menopause skin care", "subject": "skin care", "outcome": "skin health", "category": "preventive_health", "label": "keep"}
 {"run": "prod-2026-12-21", "topic": "Magnesium for anxiety", "subject": "magnesium", "outcome": "anxiety reduction", "category": "supplements", "label": "keep"}
-{"run": "prod-2026-12-21", "topic": "Gut bacteria care", "subject": "gut bacteria", "outcome": "gut health", "category": "general_health", "label": "too_broad", "note": "gut bacteria for gut health names no effect"}
+{"run": "prod-2026-12-21", "topic": "Gut bacteria care", "subject": "gut bacteria", "outcome": "gut health", "category": "general_health", "label": "keep", "note": "clear by the owner's rule: one specific subject, even with a broad effect"}
 {"run": "prod-2026-12-21", "topic": "Gut microbiome testing", "subject": "gut microbiome", "outcome": "health assessment", "category": "general_health", "label": "keep"}
 {"run": "prod-2026-12-21", "topic": "Morning routine ideas", "subject": "morning routine", "outcome": "mental well-being", "category": "wellness", "label": "too_broad"}
 {"run": "prod-2026-12-21", "topic": "Obesity treatment", "subject": "obesity", "outcome": "weight management", "category": "preventive_health", "label": "keep", "note": "condition + treatment, by the heart-disease rule"}
-{"run": "prod-2026-12-21", "topic": "Running performance", "subject": "running", "outcome": "performance", "category": "fitness", "label": "too_broad", "note": "running for \"performance\""}
+{"run": "prod-2026-12-21", "topic": "Running performance", "subject": "running", "outcome": "performance", "category": "fitness", "label": "keep", "note": "clear by the owner's rule: one specific subject, even with a broad effect"}
 {"run": "prod-2026-12-21", "topic": "Daily step count", "subject": "step count", "outcome": "health benefits", "category": "fitness", "label": "keep"}
 {"run": "prod-2026-12-21", "topic": "Testosterone levels", "subject": "testosterone", "outcome": "fertility", "category": "general_health", "label": "keep"}
 {"run": "prod-2026-12-21", "topic": "Stroke prevention", "subject": "stroke", "outcome": "prevention", "category": "preventive_health", "label": "keep"}
 {"run": "prod-2026-12-21", "topic": "Rest days in running", "subject": "running", "outcome": "recovery", "category": "fitness", "label": "keep"}
-{"run": "prod-2026-12-21", "topic": "Sleep habits", "subject": "sleep habits", "outcome": "sleep quality", "category": "sleep_recovery", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Sleep habits", "subject": "sleep habits", "outcome": "sleep quality", "category": "sleep_recovery", "label": "keep"}
 {"run": "prod-2026-12-21", "topic": "Diet and depression", "subject": "diet", "outcome": "depression risk", "category": "nutrition", "label": "keep", "note": "diet is broad, depression is a specific link"}
-{"run": "prod-2026-12-21", "topic": "Meat consumption", "subject": "meat", "outcome": "", "category": "nutrition", "label": "too_broad"}
+{"run": "prod-2026-12-21", "topic": "Meat consumption", "subject": "meat", "outcome": "", "category": "nutrition", "label": "keep", "note": "labelled by the owner: eating meat is one question"}
 {"run": "prod-2026-12-21", "topic": "Holiday health habits", "subject": "holiday health", "outcome": "health", "category": "preventive_health", "label": "too_broad"}
 {"run": "prod-2026-12-21", "topic": "Estrogen cream for skin", "subject": "estrogen cream", "outcome": "skin health", "category": "supplements", "label": "keep"}
 {"run": "prod-2026-12-21", "topic": "Holiday meals", "subject": "holiday meals", "outcome": "", "category": "nutrition", "label": "too_broad"}
@@ -55,7 +55,7 @@
 {"run": "prod-2026-12-21", "topic": "Goal setting", "subject": "goal setting", "outcome": "goal achievement", "category": "wellness", "label": "too_broad"}
 {"run": "dev-2026-12-21", "topic": "Pre-workout breakfast nutrition", "subject": "pre-workout breakfast", "outcome": "nutrition", "category": "nutrition", "label": "keep"}
 {"run": "dev-2026-12-21", "topic": "Torn pectoral muscle surgery recovery time", "subject": "torn pectoral muscle", "outcome": "recovery time", "category": "preventive_health", "label": "keep"}
-{"run": "dev-2026-12-21", "topic": "New cholesterol guidelines update", "subject": "cholesterol", "outcome": "guidelines update", "category": "preventive_health", "label": "too_broad", "note": "\"guidelines update\" is news, not an effect"}
+{"run": "dev-2026-12-21", "topic": "New cholesterol guidelines update", "subject": "cholesterol", "outcome": "guidelines update", "category": "preventive_health", "label": "keep", "note": "clear by the owner's rule: one specific subject, even with a broad effect"}
 {"run": "dev-2026-12-21", "topic": "Risk", "subject": "risk", "outcome": "", "category": "preventive_health", "label": "too_broad"}
 {"run": "dev-2026-12-21", "topic": "Women", "subject": "women", "outcome": "", "category": "general_health", "label": "too_broad"}
 {"run": "dev-2026-12-21", "topic": "Break", "subject": "break from training", "outcome": "recovery", "category": "fitness", "label": "keep"}
@@ -76,13 +76,15 @@
 {"run": "dev-2026-12-21", "topic": "Essential components of a wellness routine", "subject": "wellness routine", "outcome": "holistic health", "category": "wellness", "label": "too_broad"}
 {"run": "dev-2026-12-21", "topic": "Breaking through brain fog", "subject": "brain fog", "outcome": "mental clarity", "category": "wellness", "label": "keep"}
 {"run": "dev-2026-12-21", "topic": "Menopause skin care trends", "subject": "menopause skin care", "outcome": "skin health", "category": "wellness", "label": "keep"}
-{"run": "dev-2026-12-21", "topic": "Gut bacteria care in winter", "subject": "gut bacteria", "outcome": "gut health", "category": "nutrition", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Gut bacteria care in winter", "subject": "gut bacteria", "outcome": "gut health", "category": "nutrition", "label": "keep"}
 {"run": "dev-2026-12-21", "topic": "Necessity of gut microbiome testing", "subject": "gut microbiome", "outcome": "health assessment", "category": "preventive_health", "label": "keep"}
 {"run": "dev-2026-12-21", "topic": "New obesity medication and pricing", "subject": "obesity medication", "outcome": "weight management", "category": "preventive_health", "label": "keep", "note": "pricing is news, the subject is specific"}
 {"run": "dev-2026-12-21", "topic": "Hip strength for running performance", "subject": "hip strength", "outcome": "running performance", "category": "fitness", "label": "keep"}
 {"run": "dev-2026-12-21", "topic": "Age-appropriate step counts", "subject": "step count", "outcome": "fitness goal", "category": "fitness", "label": "same_as", "same_as_topic": "Daily step count for health benefits"}
 {"run": "dev-2026-12-21", "topic": "Testosterone levels", "subject": "testosterone", "outcome": "", "category": "general_health", "label": "keep", "note": "specific hormone, no outcome: borderline"}
-{"run": "dev-2026-12-21", "topic": "Sleep habits", "subject": "sleep habits", "outcome": "aging", "category": "sleep_recovery", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Sleep habits", "subject": "sleep habits", "outcome": "aging", "category": "sleep_recovery", "label": "keep"}
 {"run": "dev-2026-12-21", "topic": "Depression", "subject": "depression", "outcome": "prevention", "category": "general_health", "label": "keep"}
-{"run": "dev-2026-12-21", "topic": "Meat", "subject": "meat", "outcome": "", "category": "nutrition", "label": "too_broad"}
+{"run": "dev-2026-12-21", "topic": "Meat", "subject": "meat", "outcome": "", "category": "nutrition", "label": "too_broad", "note": "labelled by the owner: the bare word is too broad"}
 {"run": "dev-2026-12-21", "topic": "Estrogen cream", "subject": "estrogen cream", "outcome": "skin care", "category": "supplements", "label": "keep"}
+{"run": "step4-2026-12-21", "topic": "Changes in fitness and vision", "subject": "vision", "outcome": "understanding changes", "category": "preventive_health", "label": "too_broad", "note": "the review was built to refuse this one"}
+{"run": "step4-2026-12-21", "topic": "Healthy habits", "subject": "habits", "outcome": "longevity", "category": "wellness", "label": "too_broad", "note": "the review was built to refuse this one"}

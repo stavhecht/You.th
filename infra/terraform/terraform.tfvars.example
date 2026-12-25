@@ -16,4 +16,6 @@ secrets = {
   SMTP_PASSWORD   = "<Gmail app password>"
   PUBMED_API_KEY  = ""
   YOUTUBE_API_KEY = ""
+  # The production news source. Without it (or a paid NEWS_API_KEY) trends run without news.
+  CURRENTS_API_KEY = ""
 }

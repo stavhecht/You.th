@@ -2,7 +2,7 @@
  * A reader's account, from the sign-up form to deleting it: the only part of
  * the public site that writes anything.
  */
-import { PUBLISHED, READER_PASSWORD, expect, freshEmail, signUp, test } from "./fixtures";
+import { PUBLISHED, READER_PASSWORD, expect, fillSignUp, freshEmail, signUp, test } from "./fixtures";
 
 test("signing up checks the password as it is typed", async ({ page }) => {
   await page.goto("/join");
@@ -21,11 +21,7 @@ test("a taken address is refused with a way forward", async ({ page }) => {
   await page.evaluate(() => window.localStorage.clear());
 
   await page.goto("/join");
-  await page.locator('input[name="displayName"]').fill("Twin");
-  await page.locator('input[name="email"]').fill(email.toUpperCase());
-  await page.locator('input[name="password"]').fill(READER_PASSWORD);
-  await page.locator('input[name="confirmPassword"]').fill(READER_PASSWORD);
-  await page.getByRole("button", { name: "Build my feed →" }).click();
+  await fillSignUp(page, email.toUpperCase(), "Twin");
   await expect(page.getByText(/already an account with that email/i)).toBeVisible();
 });
 
@@ -37,8 +33,9 @@ test("a signed-out reader who tries to save is told why and offered an account",
   await expect(page.getByRole("heading", { level: 1, name: PUBLISHED.foam })).toBeVisible();
   await page.getByRole("button", { name: "Save this", exact: true }).click();
   await expect(page.getByText("Create an account to keep this")).toBeVisible();
-  await page.getByRole("button", { name: "Create an account", exact: true }).click();
-  await expect(page).toHaveURL(/\/join/);
+  await page.getByRole("main").getByRole("button", { name: "Create an account" }).click();
+  await expect(page.getByRole("dialog", { name: "Create your account." })).toBeVisible();
+  await expect(page).toHaveURL(/\/a\//); // still on the article
 });
 
 test("sign up, save an article, find it on the shelf, then delete the account", async ({
@@ -63,10 +60,10 @@ test("sign up, save an article, find it on the shelf, then delete the account", 
   await page.locator('input[autocomplete="current-password"]').fill(READER_PASSWORD);
   await page.getByRole("button", { name: "Delete everything" }).click();
   // Home, signed out. Scoped to the header: for a moment /you re-renders as a
-  // guest page with its own "Create an account" link, and two matches fail at once.
+  // guest page with its own "Create an account" button, and two matches fail at once.
   await expect(page).toHaveURL("/");
   await expect(
-    page.getByRole("banner").getByRole("link", { name: "Create an account" }),
+    page.getByRole("banner").getByRole("button", { name: "Create an account" }),
   ).toBeVisible();
 });
 
@@ -96,6 +93,67 @@ test("a returning reader signs in from the popup, the only way in", async ({ pag
   await popup.getByRole("button", { name: "Sign in →" }).click();
   await expect(popup).toBeHidden();
   await expect(page.getByRole("link", { name: "Your profile" })).toBeVisible();
+});
+
+test("the popup's Create one opens the sign-up form on the page they were on", async ({ page }) => {
+  await page.goto("/about");
+  await page.getByRole("banner").getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: /Create one/ }).click();
+  const popup = page.getByRole("dialog", { name: "Create your account." });
+  await expect(popup).toBeVisible();
+  await expect(page).toHaveURL("/about");
+
+  await fillSignUp(page, freshEmail("popup"));
+  await expect(page.getByRole("link", { name: "Your profile" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page).toHaveURL("/about");
+
+  // Signing out must not bring the popup back.
+  await page.getByRole("link", { name: "Your profile" }).click();
+  await page.getByRole("button", { name: /sign out/i }).click();
+  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("every way to create an account opens the popup", async ({ page }) => {
+  const popup = page.getByRole("dialog", { name: "Create your account." });
+
+  await page.goto("/join"); // the retired page's address
+  await expect(page).toHaveURL("/");
+  await expect(popup).toBeVisible();
+  await popup.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("banner").getByRole("button", { name: "Create an account" }).click();
+  await expect(popup).toBeVisible();
+  await popup.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("button", { name: "Browse categories" }).click();
+  await page.getByRole("button", { name: "Choose your feed" }).click();
+  await expect(popup).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Categories" })).toHaveCount(0);
+
+  await page.goto("/you");
+  await page.getByRole("main").getByRole("button", { name: "Create an account" }).click();
+  await expect(popup).toBeVisible();
+  await popup.getByRole("link", { name: "terms" }).click();
+  await expect(page).toHaveURL("/terms");
+  await expect(popup).toBeHidden();
+});
+
+test("typing as soon as the popup opens goes into its first field", async ({ page }) => {
+  await page.goto("/about");
+  const header = page.getByRole("banner");
+  const popup = page.getByRole("dialog");
+
+  await header.getByRole("button", { name: "Create an account" }).click();
+  await expect(popup).toBeVisible();
+  await page.keyboard.type("Ada Lovelace"); // the space used to press Close
+  await expect(popup.locator('input[name="displayName"]')).toHaveValue("Ada Lovelace");
+  await popup.getByRole("button", { name: "Close" }).click();
+
+  await header.getByRole("button", { name: "Sign in" }).click();
+  await page.keyboard.type("ada");
+  await expect(popup.locator('input[name="email"]')).toHaveValue("ada");
 });
 
 test("the old /signin address opens the popup on the feed", async ({ page }) => {

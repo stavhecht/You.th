@@ -1,6 +1,6 @@
 """A second look at the topics triage produced, all of them in one list.
 
-**Off**: it refused too many good topics when measured (``CLAUDE.md``, step 5).
+**Off** until one live run has been looked at (``CLAUDE.md``, step 5).
 
 Triage reads query groups 25 at a time, and the word lists after it
 (``cluster.too_broad``) can only refuse words someone thought of. Measured
@@ -67,16 +67,18 @@ publication before anyone researches them. Each topic must be one article: one \
 reader's question about one specific thing.
 
 Return one verdict for every topic id:
-- keep: it names one specific substance, food, activity, practice, condition \
-or body function, and, when it has an outcome, one effect a reader could \
-notice or measure. Like "Creatine before bed", "Zone 2 training for heart \
-health", "Ashwagandha for stress", "Psoriasis and diet".
+- keep: it names one specific substance, food, activity, practice, habit, \
+condition or body function. That is enough, even when its outcome is broad or \
+missing. Like "Creatine before bed", "Zone 2 training for heart health", \
+"Ashwagandha for stress", "Swimming for fitness", "Migraine".
 - too_broad: the subject is a whole field or category rather than one thing \
-(like "chronic illness", "healthy living", "medical care"), or the outcome \
-names no effect (like "new insights", "awareness", "general benefits"), so no \
-single article could answer it.
+(like "chronic illness", "healthy living", "medical care"), so no single \
+article could answer it. Judge the subject: a specific subject is never too \
+broad because of its outcome.
 - two_topics: it joins two unrelated subjects that would each need their own \
-article, like "Yoga and vitamin D" or "Sleep and protein bars".
+article, like "Yoga and vitamin D" or "Sleep and protein bars". One condition \
+with its prevention, detection or treatment is one topic, and so is a link \
+between two things, like "Gum disease and heart health".
 - same_as: it asks the same question as an earlier topic in the list; put that \
 topic's id in same_as.
 

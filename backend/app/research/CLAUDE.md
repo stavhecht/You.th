@@ -231,21 +231,27 @@ DESIGN.md §4b has the design. What to know when editing:
     an empty word), and "Healthy habits" (outcome "longevity" rescues "habits").
     The score's `specific_subject` asks the same rule (`cluster.names_a_category`); its
     own narrower list is gone.
-  - *Step 5, a model review of the topics: built, measured, **off*** (2026-12-21).
+  - *Step 5, a model review of the topics: built, passes its limit, still **off*** (2026-12-25).
     `research/review.py` shows the model every live topic in one list and takes a verdict
-    each. On 88 labelled topics from that day's runs (`evaluation/review_cases.jsonl`, 41
-    good, 47 not; the labels are not yet checked by a person), Bonsai, 130-290 s a call:
+    each. The owner's rule: one specific subject is clear, however broad its outcome
+    ("Running performance"). `evaluation/review_cases.jsonl` has 90 labelled topics from the
+    2026-12-21 runs, 48 good, 42 not; the owner set seven of the labels and has not reviewed
+    every one. Bonsai, 105-205 s a call:
 
     | | right | good refused | vague accepted |
     |---|---|---|---|
-    | word lists (live) | 59 | 1 | 28 |
-    | review alone | 74 | 8 | 6 |
-    | lists, then review | 70 | 13 | 5 |
+    | word lists (live) | 66 | 1 | 23 |
+    | review alone | 79 | 6 | 5 |
+    | lists, then review | 77 | 5 | 8 |
 
-    It had to refuse no more good topics than the lists, so `build_research_deps` does not
-    pass it. It gets stricter once the lists have removed the obvious cases, and calls a
-    condition with prevention or treatment "two topics". Change the prompt, run
-    `python -m evaluation.review_check` twice, and only then pass `review=triage`.
+    **The limit (owner, 2026-12-25), on "lists, then review": at most 5 good topics refused,
+    and clearly fewer vague ones accepted than the lists alone.** Run
+    `python -m evaluation.review_check` after any prompt change. The first prompt also asked
+    for "one effect a reader could notice or measure" and refused 17 good topics on these
+    labels' first 88. The verdict on a vague topic depends on the list around it: "Changes in
+    fitness and vision" was refused among six topics and kept among two. The prompt was
+    written after reading the misses on this set, so a live run is the fairer test.
+    To switch it on, pass `review=triage` in `build_research_deps`.
   Attribute a gain per sub-signal (`--candidates`, offline `score_from_metrics`), never by
   totals across runs: GDELT and the feeds change hour to hour.
 - **pytrends is archived and its `retries=` option crashes under urllib3 2**

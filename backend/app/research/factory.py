@@ -296,8 +296,8 @@ def build_research_deps(
         sources=sources,
         unavailable=unavailable,
         triage=triage,
-        # No `review=triage`: on the labelled set the topic review refused 13 of 41
-        # good topics, the word lists 1 (CLAUDE.md, step 5). Pass it once it does better.
+        # No `review=triage` yet: the topic review passes its limit on the labelled set
+        # and waits for a look at one live run (CLAUDE.md, step 5).
         embedder=embedder,
         history=history,
         topics=topics,

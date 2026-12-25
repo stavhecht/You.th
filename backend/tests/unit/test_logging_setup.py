@@ -3,8 +3,18 @@
 from __future__ import annotations
 
 import logging
+import logging.config
+import sys
+from collections.abc import Iterator
 
-from app.logging_setup import RedactSecrets
+import asyncpg
+import pytest
+from fastapi.testclient import TestClient
+from uvicorn.config import LOGGING_CONFIG
+
+from app.db import create_engine
+from app.logging_setup import RedactSecrets, configure_logging
+from app.main import create_app
 
 
 def _record(msg: str, *args: object) -> logging.LogRecord:
@@ -59,10 +69,6 @@ def test_every_record_carries_the_request_id_the_format_prints() -> None:
 
 
 def test_a_response_names_its_request_and_a_forged_id_is_replaced() -> None:
-    from fastapi.testclient import TestClient
-
-    from app.main import create_app
-
     with TestClient(create_app()) as http:
         minted = http.get("/api/robots.txt").headers["X-Request-ID"]
         kept = http.get("/api/robots.txt", headers={"X-Request-ID": "proxy42"})
@@ -71,3 +77,110 @@ def test_a_response_names_its_request_and_a_forged_id_is_replaced() -> None:
     assert minted.isalnum() and len(minted) == 12
     assert kept.headers["X-Request-ID"] == "proxy42"
     assert forged.headers["X-Request-ID"] != "x y\tINFO fake line"
+
+
+# --- what a traceback or an access line may hold ----------------------------------
+
+
+def _logged_error(exc: Exception) -> str:
+    try:
+        raise exc
+    except Exception:
+        record = _record("it failed")
+        record.exc_info = sys.exc_info()
+    RedactSecrets().filter(record)
+    return logging.Formatter("%(message)s").format(record)
+
+
+def test_a_key_in_a_traceback_is_masked() -> None:
+    """httpx puts the URL in the exception's own text, which no message holds."""
+    text = _logged_error(RuntimeError("500 for url 'https://x.gov/e?api_key=60242d7a&a=1'"))
+
+    assert "60242d7a" not in text
+    assert "Traceback" in text and "api_key=<redacted>&a=1" in text
+
+
+def test_the_row_postgres_quotes_in_an_error_is_masked() -> None:
+    """asyncpg's text carries DETAIL: the address, or the whole failing row."""
+    error = asyncpg.UniqueViolationError("duplicate key value")
+    error.detail = "Failing row contains (a@b.example, line one\nline two)."
+    error.hint = "keep me"
+
+    text = _logged_error(error)
+
+    assert "a@b.example" not in text and "line two" not in text
+    assert "duplicate key value" in text and "keep me" in text
+
+
+def test_sql_parameters_stay_out_of_errors() -> None:
+    engine = create_engine("postgresql+asyncpg://u:p@localhost/x")
+
+    assert engine.sync_engine.hide_parameters
+
+
+def test_a_readers_search_is_masked_in_the_access_log_only() -> None:
+    args = ("1.2.3.4:0", "GET", "/api/feed?limit=24&q=panic+attacks&subject=mind", "1.1", 200)
+    access = _record('%s - "%s %s HTTP/%s" %d', *args)
+    access.name = "uvicorn.access"
+    outbound = _record("GET https://news.example/search?q=creatine")
+
+    RedactSecrets().filter(access)
+    RedactSecrets().filter(outbound)
+
+    assert "limit=24&q=<redacted>&subject=mind" in access.getMessage()
+    assert outbound.getMessage().endswith("?q=creatine")  # our own query, worth keeping
+
+
+# --- the handlers other people install ---------------------------------------------
+
+
+@pytest.fixture
+def clean_loggers() -> Iterator[None]:
+    """Put back what ``configure_logging`` changes process-wide."""
+    loggers = [logging.getLogger(name) for name in ("", "uvicorn", "uvicorn.access")]
+    before = [(lg, lg.handlers[:], lg.level, lg.propagate) for lg in loggers]
+    yield
+    for logger, handlers, level, propagate in before:
+        logger.handlers[:], logger.propagate = handlers, propagate
+        logger.setLevel(level)
+
+
+def test_the_level_applies_when_a_handler_is_already_there(clean_loggers: None) -> None:
+    """Lambda installs a root handler first, which makes ``basicConfig`` a no-op."""
+    root = logging.getLogger()
+    root.handlers[:] = [logging.NullHandler()]
+    root.setLevel(logging.WARNING)
+
+    configure_logging(logging.INFO)
+
+    assert root.level == logging.INFO
+
+
+def test_uvicorns_lines_go_through_our_handler(clean_loggers: None) -> None:
+    logging.config.dictConfig(LOGGING_CONFIG)
+
+    configure_logging(logging.INFO)
+
+    for name in ("uvicorn", "uvicorn.access"):
+        assert logging.getLogger(name).handlers == []
+        assert logging.getLogger(name).propagate
+
+
+def test_a_crash_names_its_request_in_the_response_and_the_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = create_app()
+
+    @app.get("/api/boom")
+    async def boom() -> None:
+        raise RuntimeError("probe")
+
+    # Raises here if the error escapes the app, where no id could reach it.
+    with TestClient(app) as http:
+        response = http.get("/api/boom", headers={"X-Request-ID": "abc123"})
+
+    assert response.status_code == 500
+    assert response.headers["X-Request-ID"] == "abc123"
+    assert "probe" not in response.text
+    crash = next(r for r in caplog.records if r.levelno == logging.ERROR)
+    assert "abc123" in crash.getMessage() and crash.exc_info

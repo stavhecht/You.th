@@ -57,7 +57,7 @@ DESIGN.md §4b has the design. What to know when editing:
 - **`research/trends/` must not import science or generation code.** `test_trend_scope.py`
   checks direct imports (PubMed, Europe PMC, the query builder, the pipeline, `domain.contracts`,
   `evidence.py`); transitive ones are allowed, since the throttle imports retrieval's base types.
-- **The trend score (`trends/scoring.py`, `trend-v1`) is pure and reproducible.**
+- **The trend score (`trends/scoring.py`, `trend-v2` since 2026-12-20) is pure and reproducible.**
   `score_from_metrics(TopicMetrics, weights)` reads nothing else, and both are stored on the
   candidate, so a stored score can be recomputed. Weights are integers summing to 100
   (validator), so "60% measured" is exactly 0.6, never 0.6000000001 short.
@@ -165,9 +165,86 @@ DESIGN.md §4b has the design. What to know when editing:
   `factory.py::DEV_ONLY_SOURCES`, `build_news_provider`, `build_web_provider`): pytrends and ddgs
   are unofficial scrapers and Google News' feed is non-commercial. With
   `ENVIRONMENT=production` they are reported unavailable, news needs `NEWS_API_KEY` (a paid
-  plan) and web search needs `BRAVE_SEARCH_API_KEY`, or the source is skipped. The two packages
+  plan) or `CURRENTS_API_KEY` (free plan allows commercial use with attribution) and web search
+  needs `BRAVE_SEARCH_API_KEY`, or the source is skipped. The two packages
   are in the `dev` group: the production image leaves them out, and the dev compose builds
   with `UV_SYNC_FLAGS=""` to keep them.
+  **Production's momentum, measured 2026-12-20.** A topic is ranked only with a momentum
+  reading, which comes from `search` (Google Trends), `news_volume` (GDELT), `news_counts`
+  (news API, and RSS since this date), `pageviews` (Wikipedia, since this date), `video`
+  (YouTube) and `history`. Dry `trend_search` runs in production mode (read-only DB role,
+  `--db-history`, `--candidates`), before and after each change:
+  - *As it was*: **0 ranked** (dev ranked 12). Only RSS answered; GDELT failed; news off.
+    Rerun after GDELT rested ~12 min: 2 ranked, both vague. `history` added nothing: no
+    topic matched one stored (latest observation 2026-11-11).
+  - *Step 1, RSS growth and a YouTube budget of 25* (was 10): **13 ranked**, 5 shortlisted.
+    Feeds used to drop the 438 entries older than the window; `metrics.feed_counts` now
+    counts a topic's mentions this window against the one before, over feeds reaching back
+    two windows (12 of 21; NYT Well, Men's Health, Prevention hold under a week). The
+    entries live on the agent, not the checkpointed state: a resumed run reads unknown.
+    RSS measured 15 of 31 scored topics and was the only reading for 9; video growth
+    reached 10 (the old budget ran out mid-enrichment). **Then capped**: one article against
+    none read "emerging" on the desk (Testosterone and fertility, Blinking and eye health),
+    so fewer than `MIN_FEED_MENTIONS` (3) across both windows is no reading. Re-scored
+    offline, that run ranks 11.
+  - *Step 2, Wikipedia pageviews* (`trends/sources/wikipedia.py`; `pageviews` for momentum,
+    `pageview_level` for audience): **13 ranked** in its own run. Re-scoring that run's
+    15 enriched topics offline: 11 pass without Wikipedia, 13 with it (it was the only
+    reading for GLP-1 weight loss risks and Fitness challenges). Most series *fell*
+    against baseline: an honest reading. A topic Wikipedia has **no article** for drops
+    both sub-signals from its `applicable` (`SourceEnrichment.not_applicable`) rather than
+    losing coverage as if the source had failed; correct, but it changed nothing in that
+    run. `pageview_level` lifts high-traffic generic articles a place or two; it buys no
+    count (same ranked set without it), and GLP-1 is the case for keeping it.
+  - *Step 3, Currents news* (2026-12-21, free key): **15 ranked**, 5 shortlisted. News
+    measured outlet coverage for all 15 enriched topics and gave a growth reading to 12. But
+    9 of those readings were 0 articles against 0: Currents' keyword search is loose and
+    none of what it returned named the subject, and 0/0 scored "flat", a measured reading;
+    it was the only reading for 3 ("Back pain and recovery", "Health benefits of exercise",
+    "Early detection of health issues"). So the RSS minimum moved into scoring for every
+    count (`contracts.MIN_GROWTH_MENTIONS`, `scoring.compared`, both the growth score and the
+    earlier-period check) and the version went to **`trend-v2`**. Re-scored offline, that
+    run ranks 12: exactly those three drop.
+  - *Step 4, category subjects discarded* (2026-12-21): steps 2 and 3 were led by
+    "Disease and health conditions", "Drug therapy…", "Women's health", "Preventive health
+    care" — the same with Wikipedia off, so subjects, not sources. `cluster.too_broad` had
+    two holes: **any** outcome rescued a subject ("disease" for "health conditions", "diet"
+    for "risk reduction"), and its word list (`phrases.GENERIC_WORDS`) lacks category words
+    — which cannot go there, since that list also picks search phrases and holds organs
+    ("heart" must keep qualifying "heart disease"). Now `cluster.EMPTY_WORDS` (words that
+    name nothing: disease, drug, treatment, care, screening, community, "risk reduction"…)
+    sits beside it: a subject is too broad when every word is generic, or every word is
+    empty or an audience ("women's health"), or it is filler alone ("tips"); an outcome
+    rescues only when some word is not empty, so a *generic* outcome still does ("creatine"
+    for "sleep" — the graph tests caught that one). Discarded before enrichment and before the candidate cap (moved after the
+    filters the same day, `test_a_broad_topic_never_holds_a_candidate_cap_slot`), so the
+    slots go to specific topics. Against all 52 topics ranked across that day's runs: 16
+    discarded, all categories; 36 kept, every topic the dev run ranked among them. Live
+    production-mode run after it: **13 ranked**, 5 shortlisted, 12 discarded as too broad
+    before enrichment ("disease", "medication", "women's health", "eyes", "stress"…). The
+    top ten became GLP-1, dementia (three angles), back pain, magnesium and anxiety,
+    menopause skin care, baby food, heart disease. Still vague at #1: "Changes in fitness
+    and vision" (subject "vision", outcome "understanding changes" — "understanding" is not
+    an empty word), and "Healthy habits" (outcome "longevity" rescues "habits").
+    The score's `specific_subject` asks the same rule (`cluster.names_a_category`); its
+    own narrower list is gone.
+  - *Step 5, a model review of the topics: built, measured, **off*** (2026-12-21).
+    `research/review.py` shows the model every live topic in one list and takes a verdict
+    each. On 88 labelled topics from that day's runs (`evaluation/review_cases.jsonl`, 41
+    good, 47 not; the labels are not yet checked by a person), Bonsai, 130-290 s a call:
+
+    | | right | good refused | vague accepted |
+    |---|---|---|---|
+    | word lists (live) | 59 | 1 | 28 |
+    | review alone | 74 | 8 | 6 |
+    | lists, then review | 70 | 13 | 5 |
+
+    It had to refuse no more good topics than the lists, so `build_research_deps` does not
+    pass it. It gets stricter once the lists have removed the obvious cases, and calls a
+    condition with prevention or treatment "two topics". Change the prompt, run
+    `python -m evaluation.review_check` twice, and only then pass `review=triage`.
+  Attribute a gain per sub-signal (`--candidates`, offline `score_from_metrics`), never by
+  totals across runs: GDELT and the feeds change hour to hour.
 - **pytrends is archived and its `retries=` option crashes under urllib3 2**
   (`method_whitelist`). It is created with `retries=0`, and `GoogleTrendsProvider` does its own
   pacing (4 s) and 429 backoff (15 s, 45 s). Only that file imports pytrends.

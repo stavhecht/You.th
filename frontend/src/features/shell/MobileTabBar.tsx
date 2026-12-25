@@ -35,7 +35,7 @@ export function MobileTabBar() {
     { name: "Categories", to: null, open: () => setDrawerOpen(true), Icon: GridIcon },
     { name: "Saved", to: "/you", Icon: SavedIcon },
     // "Sign in", not "Join": the header shows neither on a phone, and a
-    // returning reader has no other way in. The popup links to Join.
+    // returning reader has no other way in. The popup also creates accounts.
     signedIn
       ? { name: "You", to: "/you", Icon: ProfileIcon }
       : { name: "Sign in", to: null, open: () => openLogin(), Icon: ProfileIcon },

@@ -170,10 +170,14 @@ export function TermsRoute() {
           FDA does not endorse You.th, and openFDA should not be relied on to make
           decisions about medical care.
         </li>
-        {/* research/trends/sources: GDELT, YouTube Data API */}
+        {/* research/trends/sources: GDELT, YouTube Data API, Wikimedia Pageviews API;
+            research/providers/news.py: Currents API (attribution required on every plan) */}
         <li>
-          <strong>The GDELT Project</strong> and <strong>YouTube API Services</strong>,
-          to see which wellness topics are in the news and in public videos. See the{" "}
+          <strong>The GDELT Project</strong>, <strong>Currents API</strong>,{" "}
+          <strong>YouTube API Services</strong> and the{" "}
+          <strong>Wikimedia Foundation</strong>&rsquo;s Wikipedia pageview statistics, to
+          see which wellness topics are in the news, in public videos and being looked
+          up. See the{" "}
           <Link to="/privacy#youtube" className="underline">
             privacy policy
           </Link>{" "}

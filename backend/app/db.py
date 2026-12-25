@@ -28,10 +28,14 @@ def create_engine(database_url: str, *, echo: bool = False) -> AsyncEngine:
 
     ``pool_pre_ping`` matters more than usual here: the pipeline worker holds
     connections idle between runs, and managed Postgres will drop them.
+
+    ``hide_parameters`` keeps bound values (addresses, password hashes) out of
+    error text. ``DB_ECHO`` exists to show them, so it turns that off.
     """
     return create_async_engine(
         database_url,
         echo=echo,
+        hide_parameters=not echo,
         pool_pre_ping=True,
         pool_size=10,
         max_overflow=5,

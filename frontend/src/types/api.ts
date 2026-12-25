@@ -628,7 +628,7 @@ export type TrendStatus = "emerging" | "accelerating" | "steady" | "declining" |
  * The stored scoring record, verbatim - so its keys are snake_case.
  * `unavailable` lists components with no data; they are left out, never zeroed.
  *
- * Runs since the trend search split (`version` "trend-v1") score momentum,
+ * Runs since the trend search split (`version` "trend-v1", "trend-v2" from 2026-12-20) score momentum,
  * coverage, audience, freshness and editorial fit, with no evidence in the
  * score; older rows have no `version` and the evidence-weighted components.
  */

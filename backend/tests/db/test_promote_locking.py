@@ -1,16 +1,14 @@
-"""Promoting a trend candidate locks its row (needs ``youth_test``).
+"""Promoting a trend candidate locks its row.
 
 Unlocked, two presses of Generate draft both read ``proposed`` and both queued a
 run: the same article generated twice. The rows have to be committed for two
-sessions to see them, and a committed queued run in the dev database is claimed
-by the docker worker within five seconds, so this runs on ``youth_test`` like
-``test_social_db.py``. Skipped when that database is absent.
+sessions to see them; the pytest database has no worker to claim the run.
+Skipped without Postgres.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
@@ -18,7 +16,6 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 from fastapi import HTTPException
-from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -28,9 +25,7 @@ from app.config import get_settings
 from app.domain.enums import UserRole
 from app.security.auth import AuthenticatedReviewer
 
-URL = os.environ.get("SOCIAL_TEST_DATABASE_URL") or make_url(get_settings().database_url).set(
-    database="youth_test"
-)
+URL = get_settings().database_url
 UI = "D999909"  # outside the range MeSH assigns, like test_discovery_db's
 
 

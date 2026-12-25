@@ -92,6 +92,9 @@ x-backend: &backend
 services:
   db:
     image: pgvector/pgvector:pg16
+    # Postgres's default prefix plus the database name (%d): the tests break
+    # constraints on purpose, on this same server.
+    command: ["postgres", "-c", "log_line_prefix=%m [%p] %d "]
     environment:
       POSTGRES_USER: youth
       POSTGRES_PASSWORD: youth

@@ -44,7 +44,6 @@ export interface SignupInput {
   email: string;
   password: string;
   displayName: string;
-  interests: Subject[];
   newsletter: boolean;
 }
 

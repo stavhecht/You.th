@@ -118,7 +118,7 @@ run's provider status.
   article; products and shops are shopping intent; a topic filed under an unrequested category
   keeps its seed's category when that was requested.
 
-## The trend score (`trends/scoring.py`, `trend-v1`)
+## The trend score (`trends/scoring.py`, `trend-v2`)
 
 | Dimension | Weight | Sub-signals (each 0–100) |
 |---|---:|---|

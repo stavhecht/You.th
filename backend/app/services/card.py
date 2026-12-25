@@ -65,14 +65,18 @@ def derive_card(
     excerpt = _first_sentence(first_beat)
     image, image_alt = _lead_image(body_doc)
     cover = _paired_cover(generated, image)
+    if cover and generated:
+        lead_frame, cover_frame = generated["lead"], generated["cover"]
+        if cover_frame.get("prompt") != lead_frame.get("prompt"):
+            # One of the two was redrawn alone, so they show different scenes.
+            image_alt = cover_frame.get("alt") or image_alt
     return DerivedCard(
         headline=headline,
         excerpt=_truncate(excerpt, CARD_EXCERPT_MAX_CHARS),
         verdict=verdict,
         image=cover or image,
-        # The alt comes from the document's own node in both branches. The two
-        # frames show the same still life, and a reviewer who rewrote the alt
-        # was describing the picture, not the file.
+        # A pair drawn together shows one scene, so the document's own alt serves
+        # both: a reviewer who rewrote it was describing the picture, not the file.
         image_alt=image_alt,
         image_is_generated_cover=cover is not None,
     )

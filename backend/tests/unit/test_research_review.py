@@ -151,8 +151,8 @@ async def test_no_model_means_no_review_and_no_note() -> None:
 
 async def test_a_partial_answer_is_applied_and_noted() -> None:
     topics = _topics()
-    model = _Model(ReviewOutput(verdicts=[_verdict(1, Verdict.two_topics)]))
+    model = _Model(ReviewOutput(verdicts=[_verdict(1, Verdict.too_broad)]))
     note = await review_or_keep(model, topics)
     assert not topics[1].live and topics[1].discard_reason is not None
-    assert topics[1].discard_reason.startswith("two topics in one")
+    assert topics[1].discard_reason.startswith("too broad for one article")
     assert note == "topic review gave no verdict for 3 of 4 topics; they were kept"

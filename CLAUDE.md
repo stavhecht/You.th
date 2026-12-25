@@ -82,7 +82,7 @@ python -m evaluation.run --suite wellness_pilot   # 19 of the 107 wellness-trend
                                          # side_effects (6 broad safety questions)
 python -m evaluation.trend_check [run_id]   # a research run's links, freshness, wellness;
                                          # writes datasets/trends.jsonl for --suite trends
-python -m evaluation.image_check evaluation/reports/<run>   # one FLUX render per article
+python -m evaluation.image_check evaluation/reports/<run>   # two renders per article
                                          # (spends, even with IMAGE_PROVIDER=none)
 python -m evaluation.reader_check        # the social/product reader model on 14 labelled
                                          # texts (evaluation/reader_cases.jsonl, not datasets/:
@@ -91,9 +91,9 @@ python -m evaluation.reader_check        # the social/product reader model on 14
 python -m evaluation.question_check      # the topic-question meaning check on 32 labelled
                                          # (topic, question) pairs, against the word check it
                                          # replaced; ~2.5 min, real model calls
-python -m evaluation.review_check        # the topic review (switched off, see research/CLAUDE.md)
-                                         # on 88 labelled topics, against the word lists;
-                                         # ~15 min on Bonsai, real model calls
+python -m evaluation.review_check        # the topic review (see research/CLAUDE.md, step 5)
+                                         # on 91 labelled topics, against the word lists;
+                                         # ~10 min on Bonsai, real model calls
 
 # frontend, from frontend/
 npm run dev            # :5173, public site at /, review desk at /review
@@ -158,7 +158,7 @@ measured reasons behind them, and the traps.
 | Domain | [backend/app/domain/CLAUDE.md](backend/app/domain/CLAUDE.md) | `contracts.py` as spec, docstrings as prompt text, `NullableJSONB`, TipTap body and citation markers |
 | LLM | [backend/app/llm/CLAUDE.md](backend/app/llm/CLAUDE.md) | providers (Ollama, llama-server/Bonsai, Anthropic), model sizing, token/cost ledger |
 | Services | [backend/app/services/CLAUDE.md](backend/app/services/CLAUDE.md) | accounts, feed ordering, subjects, card derivation, generated cover, media store |
-| Imagery | [backend/app/imagery/CLAUDE.md](backend/app/imagery/CLAUDE.md) | the claim-free image prompt builder |
+| Imagery | [backend/app/imagery/CLAUDE.md](backend/app/imagery/CLAUDE.md) | who writes the image prompt, what is banned from it, image models |
 | MeSH scan | [backend/app/discovery/CLAUDE.md](backend/app/discovery/CLAUDE.md) | trend discovery from PubMed MeSH tags |
 | Research agent | [backend/app/research/CLAUDE.md](backend/app/research/CLAUDE.md) | Trend Search Agent + evidence check |
 | Social, products | [backend/app/social/CLAUDE.md](backend/app/social/CLAUDE.md) (imported by `products/` and `intel/`) | social listening, product discovery, `app/intel` |

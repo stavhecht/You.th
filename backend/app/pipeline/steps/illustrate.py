@@ -15,16 +15,15 @@ tile. The rule is *fail on the degradations nobody can see*, and this one
 everybody can.
 
 So it is nearer to ``services/no_evidence.py``: record why, in the metrics, and
-carry on. ``cause`` is what separates "no key is configured" from "the provider
-503'd" — the same blank tile, and different problems.
+carry on; the desk asks the reviewer for a picture. ``cause`` is what separates
+"no key is configured" from "the provider 503'd" — the same missing picture, and
+different problems.
 
-**Nothing here enters the token ledger.** ``record_usage`` is never called. An
-image is billed per image by a provider nobody has priced, while
-``pipeline_stage_runs`` prices four token columns; writing a model id against
-four zeros is exactly the "unpriced model reads as free" mistake
-``llm/pricing.py`` exists to refuse. Count, bytes, latency and model go into
-``metrics`` instead. Say "not measured", not "free" — the standing embeddings
-already have.
+**The scene's tokens enter the ledger; the renders do not.** A light model writes
+the scene (``imagery/prompt.py``) and its calls are recorded like any other
+stage's. An image is billed per render, while ``pipeline_stage_runs`` prices four
+token columns, so renders go into ``metrics`` instead: a run's cost excludes them.
+Say "not measured", not "free".
 
 **It writes rows, not files** — ``media_objects``, through the session it is
 constructed with. It used to write files, and the difference is worth stating
@@ -34,11 +33,8 @@ are rolled back with a failed stage, instead of surviving on disk as orphans
 from a run that never finished. The stage still does not commit — that rule is
 the orchestrator's and is not relaxed here.
 
-One orphan case remains and is deliberate. A lead that stores followed by a
-cover that fails leaves the lead's row to be committed by a stage that then
-reports no picture at all. That is the same orphan the store has always
-tolerated: rows are content-addressed and immutable, so the cost is bytes, and
-collection is deferred (``services/media.py``).
+Both pictures are drawn before either is stored, so a tile that fails to draw
+leaves nothing behind, and no transaction is open while a provider is drawing.
 """
 
 from __future__ import annotations
@@ -46,18 +42,17 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.imagery.base import ImageClient, ImageError
 from app.pipeline.stages import PipelineContext, StageError, StageName
-from app.services.illustration import generate_illustration, seed_for_run
+from app.research.review import StructuredModel
+from app.services.illustration import feed_prompts, generate_illustration, seed_for_run
 
 logger = logging.getLogger(__name__)
-
-#: Retries after a failed render before the article goes out text-only.
-IMAGE_RETRIES = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,8 +74,6 @@ class IllustrationConfig:
     #: ``None``, to tell "switched off" from "no key configured" — two states
     #: that produce an identical article and want opposite responses.
     enabled: bool
-    #: ``IMAGE_COVER_MODE=crop``: one render, the cover cut from the lead.
-    cover_from_lead: bool = False
 
 
 class IllustrateStage:
@@ -91,10 +84,12 @@ class IllustrateStage:
     def __init__(
         self,
         client: ImageClient | None,
+        writer: StructuredModel | None,
         config: IllustrationConfig,
         session: AsyncSession,
     ) -> None:
         self._client = client
+        self._writer = writer
         self._config = config
         # The pipeline session, as ValidateStage and PersistStage take it —
         # image bytes are rows now, and they belong in the run's transaction.
@@ -113,72 +108,53 @@ class IllustrateStage:
 
         if ctx.illustration is not None:
             # A revision pass (VALIDATE -> SYNTHESIZE) comes back through here.
-            # The pictures are claim-free and do not depend on the draft's
+            # The pictures do not depend on the draft's
             # wording, so the ones already drawn — and billed — stand.
             ctx.record_metrics(self.name, {"generated": 0, "cause": "kept_from_first_draft"})
             return ctx
 
-        if self._client is None:
+        if self._client is None or self._writer is None:
             return self._skip(ctx, "disabled" if not self._config.enabled else "not_configured")
 
         started = time.monotonic()
         seed = seed_for_run(ctx.run_id)
-        attempts = 0
-        while True:
-            attempts += 1
-            try:
-                illustration = await generate_illustration(
-                    self._client,
-                    product=ctx.extraction.product,
-                    topic=ctx.topic,
-                    # None, always, on this path: `subject` is reviewer-set and
-                    # the article row does not exist yet. The prompt builder
-                    # infers which objects to photograph from the text instead —
-                    # which is why the actives are worth passing. See
-                    # imagery/prompt.py.
-                    subject=None,
-                    ingredients=" ".join(ctx.extraction.ingredients),
-                    outcome=" ".join(ctx.extraction.target_claims),
-                    lead_size=self._config.lead_size,
-                    cover_size=self._config.cover_size,
-                    session=self._session,
-                    max_bytes=self._config.max_bytes,
-                    seed=seed,
-                    cover_from_lead=self._config.cover_from_lead,
-                )
-                break
-            except ImageError as exc:
-                if attempts <= IMAGE_RETRIES:
-                    # One retry: a cold or briefly overloaded provider is the
-                    # common failure, and the second call usually lands. More
-                    # would hold the run open for a decoration.
-                    logger.info(
-                        "illustration failed for run %s (%s); retrying once", ctx.run_id, exc
-                    )
-                    continue
-                logger.warning("illustration failed for run %s: %s", ctx.run_id, exc)
-                return self._skip(
-                    ctx,
-                    "provider_error",
-                    detail=str(exc),
-                    seed=seed,
-                    started=started,
-                    attempts=attempts,
-                )
-            except Exception as exc:
-                # Broader than this codebase's usual instinct, and deliberate: a
-                # bug in our own prompt builder or encoder must not fail every
-                # run for a decoration. The traceback still reaches the log and
-                # the type still reaches the metrics, so it is recorded rather
-                # than swallowed. Not retried: a bug fails the same way twice.
-                logger.exception("illustration raised unexpectedly for run %s", ctx.run_id)
-                return self._skip(
-                    ctx,
-                    "unexpected",
-                    detail=f"{type(exc).__name__}: {exc}",
-                    seed=seed,
-                    started=started,
-                )
+        try:
+            used = await feed_prompts(self._session, ctx.extraction.product)
+            # Ends that read: no transaction may stay open across the model
+            # calls below, and nothing is written yet, so nothing is lost.
+            await self._session.rollback()
+            illustration = await generate_illustration(
+                self._client,
+                self._writer,
+                product=ctx.extraction.product,
+                topic=ctx.topic,
+                used=used,
+                lead_size=self._config.lead_size,
+                cover_size=self._config.cover_size,
+                session=self._session,
+                max_bytes=self._config.max_bytes,
+                seed=seed,
+                record=partial(ctx.record_usage, self.name),
+            )
+        except ImageError as exc:
+            logger.warning("illustration failed for run %s: %s", ctx.run_id, exc)
+            return self._skip(
+                ctx, "provider_error", detail=str(exc), seed=seed, started=started
+            )
+        except Exception as exc:
+            # Broader than this codebase's usual instinct, and deliberate: a
+            # bug in our own prompt builder or encoder must not fail every
+            # run for a decoration. The traceback still reaches the log and
+            # the type still reaches the metrics, so it is recorded rather
+            # than swallowed. Not retried: a bug fails the same way twice.
+            logger.exception("illustration raised unexpectedly for run %s", ctx.run_id)
+            return self._skip(
+                ctx,
+                "unexpected",
+                detail=f"{type(exc).__name__}: {exc}",
+                seed=seed,
+                started=started,
+            )
 
         ctx.record_metrics(
             self.name,
@@ -188,9 +164,7 @@ class IllustrateStage:
                 # A reviewer can later redraw one alone; that is the console's
                 # doing and does not touch this run's metrics.
                 "generated": 2,
-                # What was billed: one render in crop mode, two otherwise.
-                "renders": 1 if self._config.cover_from_lead else 2,
-                "attempts": attempts,
+                "renders": 2,
                 "cause": None,
                 # Read off the lead because provenance lives on the frames now.
                 # On this path the two are identical by construction: one call,
@@ -213,7 +187,6 @@ class IllustrateStage:
         detail: str | None = None,
         seed: int | None = None,
         started: float | None = None,
-        attempts: int | None = None,
     ) -> PipelineContext:
         """Record why there is no picture and hand the context back untouched.
 
@@ -229,8 +202,6 @@ class IllustrateStage:
         }
         if started is not None:
             metrics["duration_ms"] = _elapsed_ms(started)
-        if attempts is not None:
-            metrics["attempts"] = attempts
         ctx.record_metrics(self.name, metrics)
         return ctx
 

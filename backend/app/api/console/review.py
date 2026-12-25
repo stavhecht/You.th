@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import ValidationError
 
+from app.api.console.media import read_image_upload
 from app.api.console.schemas import (
     ArticleDetailOut,
     CardPreviewOut,
@@ -33,13 +35,27 @@ from app.api.deps import (
 from app.domain.contracts import Illustration
 from app.domain.enums import (
     ArticleStatus,
+    ImageFrame,
 )
 from app.imagery.base import ImageError
-from app.imagery.factory import build_image_client
-from app.services.illustration import BOTH_FRAMES, fresh_seed, generate_illustration
+from app.imagery.factory import build_image_client, build_scene_model
+from app.imagery.prompt import banned_word
+from app.llm.base import LLMError
+from app.services.illustration import (
+    BOTH_FRAMES,
+    feed_prompts,
+    fresh_seed,
+    generate_illustration,
+    illustration_from_upload,
+)
+from app.services.media import UnsupportedMediaError
 from app.services.review import EditConflict, ReviewError, ReviewService
 
 logger = logging.getLogger(__name__)
+
+#: How long one press may draw, by ``DEPLOYMENT``. Lambda is stopped at 29 seconds,
+#: which would lose the picture and leave the reviewer with no reason.
+DRAW_SECONDS: dict[str, float | None] = {"server": None, "serverless": 25.0}
 
 router = APIRouter(dependencies=[Depends(require_reviewer)], tags=["console"])
 
@@ -257,27 +273,24 @@ async def regenerate_illustration(
     throttle: IllustrationThrottleDep,
     payload: RegenerateIllustrationRequest | None = None,
 ) -> IllustrationOut:
-    """Draw this article's pictures again, with a new seed.
+    """Draw this article's pictures again, from a new scene.
+
+    ``prompt`` is the reviewer's own description of the picture, used in place of
+    a scene the light model picks. It may not ask for text, brands or
+    jewellery either; it may say what a label reads.
 
     ``frames`` picks which — both by default, or just the article's own
     ``lead`` or just the feed tile's ``cover``. The two are independent because
     they are seen in different places and judged separately: a reviewer who
     likes the picture in the prose and not the one on the tile would otherwise
     have to give up the first to fix the second, and pay twice to do it.
-    Redrawing one alone is safe for the same reason the pair was never a
-    photograph and its crop — both come from the same locked, claim-free prompt
-    builder, so neither frame can assert what the other does not.
+    Redrawing one alone is safe because the reviewer approves both.
 
     The one console action that bills an external provider per press, which is
     why it is the one with a spend budget in front of it. The budget is checked
     **before** the render for the same reason ``login_throttle`` is checked
     before the Argon2 hash: a limit applied after the expensive part protects
     nothing. It counts renders, so a one-frame press costs half a two-frame one.
-
-    Uses the article's ``subject`` when a reviewer has set one, so pressing
-    this after classifying a draft genuinely produces a better-composed picture
-    than the pipeline could — the pipeline runs before the article row exists
-    and has no subject to read.
 
     **Does not touch the document.** The response carries both frames and the
     console swaps the editor's image node itself, so the new ``src`` reaches
@@ -287,17 +300,20 @@ async def regenerate_illustration(
     Status codes: 409 for a draft that is not ``pending_review`` *or* for a
     one-frame redraw on an article with no imagery to keep the other from, 429
     when the budget is spent, 503 when no image provider is configured, 502
-    when the provider failed.
+    when the provider failed, 422 when ``prompt`` asks for what is banned.
     """
+    own_scene = payload.prompt if payload is not None else None
+    if own_scene and (word := banned_word(own_scene)):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Pictures may not show text, brands or jewellery. "
+                f'Take "{word}" out and try again. '
+                'A ring is fine as "a smart ring" or "gymnastic rings". '
+                "Every picture is already drawn without text, so there is no need to ask."
+            ),
+        )
     requested = frozenset(payload.frames) if payload is not None else BOTH_FRAMES
-    # Crop mode draws both frames from one render, always: a cover cut from a
-    # lead the article does not carry would break the pairing rule. So a
-    # one-frame press redraws both, and is billed (and budgeted) as one render.
-    cover_from_lead = settings.image_cover_mode == "crop"
-    if cover_from_lead:
-        requested = BOTH_FRAMES
-    renders = 1 if cover_from_lead else len(requested)
-
     service = ReviewService(session)
     try:
         article = await service.article_for_illustration(article_id)
@@ -338,8 +354,14 @@ async def regenerate_illustration(
             headers={"Retry-After": str(int(wait) + 1)},
         )
 
-    client = build_image_client(settings)
-    if client is None:
+    try:
+        client = build_image_client(settings)
+        writer = None if own_scene else build_scene_model(settings)
+    except LLMError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+    if client is None or (writer is None and not own_scene):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
@@ -350,42 +372,96 @@ async def regenerate_illustration(
             ),
         )
 
+    used = await feed_prompts(session, article.product)
+    # Ends the reads: with retries the calls below can take minutes, and must not
+    # hold a pooled connection for them. ``set_illustration`` re-checks the status.
+    await session.commit()
+    # Counted before drawing: a press that fails or runs out of time may still have
+    # had a picture drawn and billed.
+    await throttle.record(reviewer.id, len(requested))
     try:
-        illustration = await generate_illustration(
-            client,
-            product=article.product,
-            topic=article.topic,
-            subject=article.subject,
-            ingredients=" ".join(article.ingredients or ()),
-            outcome=" ".join(article.target_claims or ()),
+        async with asyncio.timeout(DRAW_SECONDS[settings.deployment]):
+            illustration = await generate_illustration(
+                client,
+                writer,
+                own_scene=own_scene,
+                product=article.product,
+                topic=article.topic,
+                used=used,
+                lead_size=(settings.image_lead_width, settings.image_lead_height),
+                cover_size=(settings.image_cover_width, settings.image_cover_height),
+                session=session,
+                max_bytes=settings.media_max_bytes,
+                seed=fresh_seed(),
+                frames=requested,
+                keep=keep,
+            )
+    except (ImageError, TimeoutError) as exc:
+        # 502, not 500: the failure is upstream and the reviewer's next useful
+        # action is to try again, which a 500 would not suggest.
+        logger.warning("regenerating imagery for article %s failed: %s", article_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                f"No picture could be generated: {str(exc) or 'it took too long'}. "
+                "Try again, or add your own with Upload picture."
+            ),
+        ) from exc
+
+    await service.set_illustration(
+        article_id, illustration.model_dump(mode="json"), reviewer.id
+    )
+    return _illustration_out(illustration, requested)
+
+
+@router.post("/articles/{article_id}/illustration/upload", response_model=IllustrationOut)
+async def upload_illustration(
+    article_id: IdPath,
+    session: SessionDep,
+    settings: SettingsDep,
+    reviewer: ReviewerDep,
+    file: Annotated[UploadFile, File(description="A PNG, JPEG, GIF or WebP image")],
+    alt: Annotated[str, Form(max_length=500)] = "",
+) -> IllustrationOut:
+    """The reviewer's own picture in place of a generated one.
+
+    For a draft whose generation failed. Cropped here to the article's shape and
+    the tile's, so the pair behaves exactly like a drawn one; the console then
+    puts ``lead`` into the document, as after a regenerate. Bills nothing.
+
+    413 and 415 as for any upload, 409 outside ``pending_review``.
+    """
+    data = await read_image_upload(file, settings.media_max_bytes)
+    service = ReviewService(session)
+    try:
+        illustration = await illustration_from_upload(
+            data,
+            alt=alt.strip(),
             lead_size=(settings.image_lead_width, settings.image_lead_height),
             cover_size=(settings.image_cover_width, settings.image_cover_height),
             session=session,
             max_bytes=settings.media_max_bytes,
-            seed=fresh_seed(),
-            frames=requested,
-            keep=keep,
-            cover_from_lead=cover_from_lead,
         )
-    except ImageError as exc:
-        # 502, not 500: the failure is upstream and the reviewer's next useful
-        # action is to try again, which a 500 would not suggest. Not counted
-        # against the budget either — nothing was billed.
-        logger.warning("regenerating imagery for article %s failed: %s", article_id, exc)
+        await service.set_illustration(
+            article_id, illustration.model_dump(mode="json"), reviewer.id
+        )
+    except (UnsupportedMediaError, ImageError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"The image provider did not answer: {exc}",
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(exc)
         ) from exc
+    except ReviewError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return _illustration_out(illustration, BOTH_FRAMES)
 
-    await throttle.record(reviewer.id, renders)
-    await service.set_illustration(
-        article_id, illustration.model_dump(mode="json"), reviewer.id
-    )
+
+def _illustration_out(
+    illustration: Illustration, redrawn: frozenset[ImageFrame]
+) -> IllustrationOut:
     return IllustrationOut(
         lead=GeneratedFrameOut(src=illustration.lead.src, alt=illustration.lead.alt),
         cover=GeneratedFrameOut(src=illustration.cover.src, alt=illustration.cover.alt),
-        # Sorted so the field is stable across requests; `requested` is a set.
-        redrawn=sorted(requested, key=lambda frame: frame.value),
+        # Sorted so the field is stable across requests; `redrawn` is a set.
+        redrawn=sorted(redrawn, key=lambda frame: frame.value),
     )
 
 

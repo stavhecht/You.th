@@ -118,36 +118,22 @@ that element is the one in the editor's flow, so it is the one that has to float
 corner writes the width straight to that element's custom property and commits a single
 attribute on release, so one gesture costs one undo step and one autosave rather than sixty.
 
-## 3.4c Generated illustration: two frames, one locked prompt builder, no claim
+## 3.4c Generated illustration: two frames, a proposed scene
 
-Every draft gets two pictures from `black-forest-labs/FLUX.1-schnell`, drawn in stage 5 by
-`pipeline/steps/illustrate.py` and stored through the ordinary media store. A landscape **lead**
-goes into `original_content` as a normal image node; a portrait **cover** lives only in
-`articles.generated_imagery` and is what the feed tile shows. Two frames rather than one because
-every shape `tileRatio()` produces is 1:1 or taller, so `object-cover` fits a landscape picture
-to a tile by discarding its sides. §1's fifth rule survives through the pairing predicate
-described there.
+Every draft gets two pictures, drawn in stage 5 by `pipeline/steps/illustrate.py` and stored
+through the ordinary media store. A landscape **lead** goes into `original_content` as a normal
+image node; a portrait **cover** lives only in `articles.generated_imagery` and is what the feed
+tile shows. Two frames rather than one because every shape `tileRatio()` produces is 1:1 or
+taller, so `object-cover` fits a landscape picture to a tile by discarding its sides. §1's fifth
+rule survives through the pairing predicate described there.
 
-**Since 2026-09-30 the default is `IMAGE_COVER_MODE=crop`: one render, the cover cut from
-it.** The landscape lead is rendered once, and the portrait cover is centre-cropped out of it to
-3:4. At the default sizes that is 624×832, ample for a feed tile. That halves the cost to one
-billed render per article, and it makes the two frames provably one photograph. A Regenerate
-press in this mode always redraws both frames, for one render. `render` mode keeps the
-two-generation behaviour described below. A local FLUX provider (mflux, 4-bit) was measured on
-the target 16 GB M2 Pro and not built: 198 s and 18.4 GB of peak GPU memory for one 1216×832
-image, and swap grew from 6.2 to 16.8 GB.
-
-**In `render` mode the two frames are not the same photograph, and the docs said otherwise
-until it was measured.** A seed initialises latent noise shaped like the frame, so one seed at two sizes is
-two compositions — and the provider `auto` currently resolves to (`nscale`, reached through HF's
-OpenAI-shaped images endpoint, which has no seed field) ignores seeding altogether: two
-identical requests came back different on 2026-08-24. What survives is the useful half. Both
-frames were drawn for one article under the same locked prompt builder, which forbids either
-from asserting anything — so there is no composition the tile can promise and the article
-withhold. The stronger guarantee is available if it is ever wanted: render portrait once and
-crop the landscape with Pillow. It halves the cost, and the centred-subject-in-negative-space
-style makes the crop safe. It was not taken because each frame composed for its own shape looks
-better, and the weaker guarantee is sufficient for the rule it has to keep.
+**The two frames are not the same photograph.** A seed initialises latent noise shaped like the
+frame, so one prompt at two sizes is two compositions. From 2026-09-30 to 2026-12-25
+the tile was instead cropped out of the lead, which costs one render instead of two and keeps
+the middle half of a picture composed for another shape. At $0.003 a render the second picture
+is worth it, and the crop mode was removed. A local FLUX provider (mflux,
+4-bit) was measured on the target 16 GB M2 Pro and not built: 198 s and 18.4 GB of peak GPU
+memory for one 1216×832 image.
 
 **Either frame can be redrawn on its own**, and the same argument is what licenses it. A
 reviewer can like the picture in the prose and not the one on the tile; the two are seen in
@@ -164,143 +150,47 @@ and a single shared field would be a true record of one picture and a false reco
 keep their top-level fields and a `model_validator` pushes them down onto both frames on read,
 so no migration is needed and no history is discarded; a frame's own value always wins.
 
-**A generated picture must not become a claim.** This is the design constraint, and it drives
-everything about `imagery/prompt.py`. An illustration of someone visibly healthier beside a
-supplement asserts efficacy no citation backs; a clinic or a lab bench borrows authority the
-article has not earned; a before-and-after pair states a result outright. None needs a caption
-to be read as an argument, and an image is the register readers scrutinise least. So the prompt
-is assembled here from fixed parts rather than written by a model, and the exclusions are
-hard-coded.
+**A generated picture can read as a claim, and the reviewer is who stops it.** An
+illustration of someone visibly healthier beside a supplement asserts efficacy no citation backs; a clinic or a lab bench borrows
+authority the article has not earned; a before-and-after pair states a result outright. None
+needs a caption to be read as an argument, and an image is the register readers scrutinise least.
 
-Three consequences. **No second model call writes the prompt**: asking an LLM for a nice image
-prompt reintroduces the ungrounded generation this pipeline exists to prevent, one layer down
-and unvalidated. **The verdict never reaches it, and neither does the headline**, which is where
-the verdict usually is — an illustration that looks hopeful for `supported` and bleak for `weak`
-is a scoreboard drawn in pictures, composed before a human approved the verdict. And **the
-exclusions ride in the positive prompt**: FLUX.1-schnell is guidance-distilled and runs at
-`guidance_scale=0.0`, where a CFG-style `negative_prompt` has nothing to act on. It is sent
-anyway, for the providers and checkpoints where it bites, but it is not what enforces any of
-this — the positive prompt is.
+**Until 2026-12-25 code prevented it, by keeping every model away from the prompt.** It was
+assembled from fixed vocabularies, with a seed choosing among 5,184 combinations. No two prompts
+matched and the feed still read as one picture: 7 of the 10 pictures were pills, powder or a
+jar, because a product type had four scenes, each run chose blind to the rest of the feed, and
+keyword routing got the subject wrong (a published sleep article shows a man on a yoga mat;
+"matcha" matched `mat` and drew a device). More vocabulary would have been more of the same.
 
-**Locked does not mean identical, and the first version got that wrong.** It fixed the motif,
-the camera angle, the arrangement and the light, leaving the subject noun as the only variable —
-three words in eighty. On real renders that produced a feed where every article was white pills
-on warm beige: the prompt described a space so narrow that different sampler noise still landed
-in the same picture. The fix is not more randomness at the sampler, and cannot be — the provider
-ignores `seed` entirely, so those renders already came from different noise.
+**So a light model now proposes the scene, and code decides whether it may be drawn.** The
+argument against a second model call was ungrounded generation, one layer down and unvalidated.
+Checked, it is a different trade: the model never sees the headline or the verdict, every scene
+passes `imagery/prompt.py::refusal` before anything is billed, and a reviewer approves the
+result. `refusal` bans text (but for a package's label, which is optional and
+names the type of product), brands and jewellery, and nothing else, by the owner's decision (2026-12-25):
+clinics, results, charts, screens, pills and people were on its first list and were taken off.
+So a scene that implies a result, or shows the wrong thing, is the reviewer's to catch.
 
-So the prompt now separates **treatment from composition**. `TREATMENT` — palette, matte
-surfaces, register — is fixed and applies to every render; framing, arrangement, light, surface
-and the motif itself are selected from tuples by the seed. Exactly 5,184 combinations, all of
-them the same magazine. Locking the treatment is what makes a feed read as one publication;
-locking the composition as well is what made it read as one photograph.
+The palette is no longer locked either. It made the feed one publication, and at tile size it
+made it one photograph; a background colour chosen to differ from its neighbours is most of what
+makes a grid of tiles look varied.
 
-**The motif is an axis, and it is the one that mattered most.** Each subject held a single
-string, so every article the hint table called a `SUPPLEMENT` — which is most of a wellness
-feed's vocabulary — rendered the literal phrase *"loose capsules, a small heap of pale powder
-and a plain unlabelled glass jar"*. The four composition axes could not compensate, because
-they only re-photograph whatever the motif named: five hundred angles on one still life still
-read as one picture. `_MOTIFS`, `_PEOPLE_MOTIFS` and the default fallback therefore hold
-`_MOTIF_RADIX` variants each, checked at import for the same reason the axis lengths are. Two
-details are deliberate. It is the **slowest** digit — stride past all four composition axes — so
-neighbouring seeds move the camera and distant ones change the objects, which keeps a seed
-meaning "this article's composition" rather than "a reroll". And the article's noun moved to the
-*head* of the sentence (`Still life of Ashwagandha KSM-66: …`) from a trailing `, suggesting
-<noun>`; arriving after three concrete object nouns that had already specified the frame, it was
-doing almost nothing, which is why creatine, ashwagandha and melatonin all drew the same jar.
-
-**Two axes carry the tonal range, because the palette cannot.** `_SURFACES` varies material and
-**value** — pale paper through to dark oiled wood — never hue, and `_LIGHTS` reaches from even
-overcast through hard directional sunlight to near-dark. Five pale neutrals under four flavours
-of soft daylight differ on paper and not at feed-tile size, especially on a four-step distilled
-checkpoint; contrast and shadow depth are the only range available once hue is locked, and
-locking hue is what the paragraph above is protecting.
-
-**The strides are a mixed radix**, each the product of the axis lengths before it, so the axes
-are exact digits of `seed % 5184` and every combination appears once per 5,184 consecutive
-seeds. They were coprime odd numbers `(1, 7, 53, 401)` on the theory that coprimality *between
-the strides* buys independence *between the axes*. It does not, and the failure is arithmetic
-rather than statistical: with stride 7 against a 5-option axis, writing `seed = 35q + r` gives
-`(seed % 5, seed // 7 % 5) == (r % 5, r // 7)` — 35 values of `r` landing on 25 pairs, so 10
-framing×arrangement combinations came up exactly twice as often as the other 15. Measured over
-400k random seeds: χ² 49073 on 16 degrees of freedom, commonest pair 23008 against 11272 for the
-rarest; 511 on 499 under the radix. The quantity that matters is each stride against the product
-of the *preceding axis lengths*, not the strides against each other. `_STRIDES` is therefore
-derived from `_AXIS_RADIX` rather than written out, so it cannot fall out of step when someone
-adds a seventh framing — as widening the axes from `(5, 5, 4, 5)` to `(6, 6, 6, 6)` proved,
-since that change touched no stride at all.
-
-That also gives the seed real work. It selects *our* prompt rather than the provider's noise, so
-a retried run composes the same photograph and Regenerate composes a different one — the
-property `seed_for_run` was written for and could not deliver while it depended on the provider
-honouring it.
-
-**A person may appear, on the one path where the subject is an activity.** The distinction is
-depicting the subject versus depicting a result. A protocol *is* something someone does, so a
-body mid-stretch on a mat or a forearm mid-lift photographs what the article is about and
-asserts nothing beyond "this is the thing we looked at". A body beside a supplement jar, a bowl
-of food or a tube of cream is the case the rule above describes: nothing in frame is doing
-anything, so the only thing the person can be there to communicate is an outcome.
-
-So people are gated on the motif — `_PEOPLE_MOTIFS`, currently `PROTOCOL` alone — rather than
-switched on globally, and every other subject renders the still life unchanged. `DEVICE` is the
-one with a real argument on both sides (a hand on a massager is use; a person glowing beside a
-red-light panel is efficacy) and is deliberately left out until someone wants to make it. Two
-guards come with the gate, both because being wrong here costs far more than a plain still life:
-
-- **Only a confident signal opens it** — a reviewer's explicit `subject`, or a motif matched
-  against `product` itself. A motif inferred from the *topic* does not, because topics name
-  outcomes and `sleep` is a protocol word: "magnesium for sleep" would otherwise have put a
-  body in a supplement article, which is precisely the refused picture. Uncertainty falls back
-  to objects, which is always safe.
-- **`EXCLUSIONS_WITH_PEOPLE` replaces the body ban rather than dropping it.** Read the two side
-  by side: the clinic, text, branding and before-and-after clauses are identical, because none
-  of them was ever about whether a person was in frame. What changes is that "no body" becomes a
-  much narrower ban on the body being *displayed* — a physique, a transformation, eye contact
-  with the camera. Those are the forms in which a person states a result, and they are what the
-  blanket rule was actually buying.
-
-The people path carries its own composition vocabulary (`_PEOPLE_FRAMINGS`, `_POSES`,
-`_PEOPLE_SETTINGS`; `_LIGHTS` is shared) because the still-life words do not transfer — a
-flat-lay of a human being is a mortuary photograph — but the same option counts, so the mixed
-radix and the 5,184 combinations hold on both. `_PEOPLE_MOTIFS` carries the same number of
-variants as every other motif tuple for exactly that reason. `TREATMENT` is shared unchanged, and that is what
-keeps a yoga photograph in the same magazine as the pill still lifes instead of drifting into
-stock fitness photography. The genre word moved out of `TREATMENT` to `_Path.genre` in the
-process: `editorial still-life photograph` was a composition clause hiding in the treatment
-string, and it flatly contradicted a motif with a person in it.
-
-The motif is inferred from the article's text when no reviewer has classified the draft, which
-is every pipeline call. **This is not a classification and must never become one**: it decides
-which objects are photographed, is never displayed, and never writes `articles.subject`. The
-asymmetry is what licenses it — a wrong subject is a confident false statement on the page, a
-wrong motif is a slightly odd still life.
-
-**Precedence between the hints is by field, not by position in the table.** `infer_motif_subject`
-takes product, then topic and ingredients, and stops at the first field that matches anything.
-Searching them concatenated — which is what it did — lets a vague word in a low-trust field
-outrank a precise one in a high-trust field: `SUPPLEMENT` is checked last and `PROTOCOL` holds
-`sleep`, `exercise` and `training`, which is how articles name their *outcome*. "Magnesium
-glycinate" / "magnesium for sleep quality" and "Whey protein" / "protein for muscle after
-exercise" both resolved to `PROTOCOL` and drew a towel and a timer. Topics routinely name an
-outcome, so that was the ordinary path for supplements, and no reordering within the table could
-have fixed it. It is also the tier the people gate above reads: only `product` is trusted enough
-to put a body in frame.
-
-**Failure is never fatal.** A picture is decorative and an article without one is publishable —
-the feed already draws a typographic tile, which is the resting state of the design rather than
-a degraded one. `IllustrateStage` catches everything and records a `cause` in
-`pipeline_stage_runs.metrics`. This is the deliberate inverse of §4's throttle rule, and the
+**Failure is never fatal.** A picture is decorative and an article without one is publishable:
+the feed draws a typographic tile. Each call is retried three times, and then the desk asks the
+reviewer for a picture of their own, which the server crops to both shapes. `IllustrateStage`
+catches everything and records a `cause` in `pipeline_stage_runs.metrics`. This is the deliberate inverse of §4's throttle rule, and the
 difference is visibility: recall lost to a 429 produces a more cautious verdict that reads as a
 correct answer, whereas a missing picture is on the reviewer's next screen. Fail on the
 degradations nobody can see.
 
-**Cost is out of the ledger**, with embeddings and for a stronger reason: an image is billed per
-render and `pipeline_stage_runs` prices four token columns. `record_usage` is never called here.
+**The renders' cost is out of the ledger**, with embeddings and for a stronger reason: an image
+is billed per render and `pipeline_stage_runs` prices four token columns. The scene call is
+ordinary tokens and is recorded.
 
-A reviewer who dislikes a picture has two moves, both ordinary: edit or delete it in the editor
-like any other image, or redraw it with a fresh seed through
-`POST /console/articles/{id}/illustration`. Three controls sit on that one route, each placed
+A reviewer who dislikes a picture can edit or delete it in the editor like any other image,
+replace it with their own (**Upload picture**), describe the one they want (**Describe
+picture**, which sends their words as `prompt`), or redraw it from a new scene through
+`POST /console/articles/{id}/illustration`. Four controls sit on that one route, each placed
 where its effect is visible. **Regenerate picture** and **…and the tile** are in the editor
 toolbar, beside Image, because that is where the article's own picture is. **Redraw tile** is in
 the *Show draft* overlay, because the tile is only visible there — a button that spends money
@@ -314,5 +204,4 @@ rather than sleeping, checked before the render for the same reason the login th
 checked before the Argon2 hash. **It counts renders, not presses** (24 per ten minutes), so a
 one-frame redraw costs half a two-frame one; charging the cheaper action at the expensive
 action's rate is the wrong incentive on the one control that exists to stop needless spending.
-The route also uses the article's `subject` when one is set, which the pipeline cannot:
-`subject` is reviewer-set and the article row does not exist when `illustrate` runs.
+**Upload picture** is the free one: `POST /console/articles/{id}/illustration/upload`.

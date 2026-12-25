@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.config import Settings
 from app.domain.enums import RunStatus
 from app.domain.models import PipelineRun, PipelineStageRun
-from app.imagery.factory import build_image_client
+from app.imagery.factory import build_image_client, build_scene_model
 from app.llm.base import TokenUsage
 from app.llm.embeddings.factory import build_embedding_provider
 from app.llm.factory import build_appraisal_client, build_generative_clients
@@ -600,13 +600,13 @@ def build_default_pipeline(session: AsyncSession, settings: Settings) -> list[St
         # rather than a silence.
         IllustrateStage(
             build_image_client(settings),
+            build_scene_model(settings),
             IllustrationConfig(
                 max_bytes=settings.media_max_bytes,
                 lead_size=(settings.image_lead_width, settings.image_lead_height),
                 cover_size=(settings.image_cover_width, settings.image_cover_height),
                 enabled=settings.image_provider.strip().lower()
                 not in ("", "none", "off"),
-                cover_from_lead=settings.image_cover_mode == "crop",
             ),
             session,
         ),

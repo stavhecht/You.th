@@ -1,8 +1,9 @@
-"""Encoding and cropping for generated images, shared by every image provider."""
+"""Encoding and cropping, for generated images and a reviewer's own."""
 
 from __future__ import annotations
 
 import io
+from collections.abc import Sequence
 from typing import Any
 
 from app.imagery.base import ImageError, RenderedImage
@@ -16,6 +17,13 @@ from app.imagery.base import ImageError, RenderedImage
 WEBP_QUALITY = 82
 WEBP_METHOD = 6
 WEBP_CONTENT_TYPE = "image/webp"
+
+#: A render whose brightest pixel is under this (of 255) is blank. The two all-black
+#: ones of 40 peaked at 2, the darkest real picture at 127 (2026-12-25).
+BLACK_PEAK = 10
+
+#: How many times a reviewer's picture may be enlarged to fill a frame.
+MAX_UPSCALE = 2
 
 
 def encode_webp(image: Any) -> tuple[bytes, int, int]:
@@ -42,40 +50,44 @@ def encode_webp(image: Any) -> tuple[bytes, int, int]:
     return buffer.getvalue(), prepared.width, prepared.height
 
 
-def crop_to_ratio(image: RenderedImage, ratio: tuple[int, int]) -> RenderedImage:
-    """Centre-crop a rendered image to ``ratio`` (width, height), as WebP.
+def is_black(image: Any) -> bool:
+    """Whether a provider answered with an all-black frame, which it calls a success."""
+    return bool(image.convert("L").getextrema()[1] < BLACK_PEAK)
 
-    The cover mode ``crop`` uses this to cut the portrait feed tile out of the
-    landscape lead: one render instead of two, and the two frames are then
-    provably one photograph. Safe because the still-life compositions centre
-    their subject in negative space (see ``imagery/prompt.py``). Runs off the
-    event loop — call it through ``asyncio.to_thread``.
+
+def fit_upload(data: bytes, sizes: Sequence[tuple[int, int]]) -> list[RenderedImage]:
+    """A reviewer's own picture, centre-cropped and scaled to each size, as WebP.
+
+    Turned upright first: a phone stores a portrait photo sideways with a rotation
+    tag. A see-through background becomes white, where dropping the transparency
+    alone turns it black. Re-encoding also drops the file's metadata, GPS included.
+
+    Raises:
+        ImageError: the bytes do not decode as a picture, or it would have to be
+            enlarged more than ``MAX_UPSCALE`` times, which shows as blur.
     """
-    from PIL import Image
+    from PIL import Image, ImageOps
 
-    target = ratio[0] / ratio[1]
     try:
-        with Image.open(io.BytesIO(image.data)) as source:
-            source.load()
-            width, height = source.size
-            if width / height > target:
-                new_width = round(height * target)
-                left = (width - new_width) // 2
-                box = (left, 0, left + new_width, height)
-            else:
-                new_height = round(width / target)
-                top = (height - new_height) // 2
-                box = (0, top, width, top + new_height)
-            cropped = source.crop(box)
-    except ImageError:
-        raise
+        with Image.open(io.BytesIO(data)) as source:
+            upright = ImageOps.exif_transpose(source)
+            if upright.has_transparency_data:
+                cutout = upright.convert("RGBA")
+                upright = Image.new("RGBA", cutout.size, "white")
+                upright.alpha_composite(cutout)
+            opaque = upright.convert("RGB")
     except Exception as exc:
-        raise ImageError(f"could not crop the render: {exc}") from exc
-    data, cropped_width, cropped_height = encode_webp(cropped)
-    return RenderedImage(
-        data=data,
-        content_type=WEBP_CONTENT_TYPE,
-        width=cropped_width,
-        height=cropped_height,
-        seed=image.seed,
-    )
+        raise ImageError(f"could not read the picture: {exc}") from exc
+    least_width = max(width for width, _ in sizes) // MAX_UPSCALE
+    least_height = max(height for _, height in sizes) // MAX_UPSCALE
+    if opaque.width < least_width or opaque.height < least_height:
+        raise ImageError(
+            f"This picture is {opaque.width}x{opaque.height} pixels. "
+            f"Use one that is at least {least_width}x{least_height}."
+        )
+    fitted = [ImageOps.fit(opaque, size, Image.Resampling.LANCZOS) for size in sizes]
+    frames = []
+    for image in fitted:
+        encoded, width, height = encode_webp(image)
+        frames.append(RenderedImage(encoded, WEBP_CONTENT_TYPE, width, height, seed=0))
+    return frames

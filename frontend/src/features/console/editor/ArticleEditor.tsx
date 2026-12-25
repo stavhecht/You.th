@@ -14,7 +14,7 @@
  * screen where everything else is read-only.
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -27,6 +27,8 @@ import {
   EDITOR_STATUS_ROW,
   EDITOR_SURFACE,
   MEDIA_ERROR,
+  NEW_RUN_TOPIC_FIELD,
+  PICTURE_PROMPT_ROW,
   TOOLBAR,
   TOOLBAR_DIVIDER,
   saveIndicator,
@@ -34,21 +36,31 @@ import {
 } from "../styles";
 import type { Autosave } from "../useAutosave";
 import { ACCEPTED_IMAGE_TYPES, useMediaInsert, type MediaInsert } from "./useMediaInsert";
-import { useIllustration, type Illustration } from "../useIllustration";
+import type { Illustration } from "../useIllustration";
 import type { TipTapDoc } from "@/types/api";
 
 interface Props {
   content: TipTapDoc;
   autosave: Autosave;
-  /** Which draft this is. Only the regenerate control needs it. */
-  articleId: string;
+  illustration: Illustration;
+  /**
+   * Only a draft awaiting review can take a new pair. The server refuses the
+   * rest, so the controls and the request for a picture are not shown there.
+   */
+  picturesEditable: boolean;
   /** Clicking a citation chip scrolls the sources panel to that handle. */
   onCitationClick?: (handle: string) => void;
 }
 
-export function ArticleEditor({ content, autosave, articleId, onCitationClick }: Props) {
+export function ArticleEditor({
+  content,
+  autosave,
+  illustration,
+  picturesEditable,
+  onCitationClick,
+}: Props) {
   const media = useMediaInsert();
-  const illustration = useIllustration(articleId);
+  const [writesPrompt, setWritesPrompt] = useState(false);
 
   const editor = useEditor({
     extensions: [
@@ -135,7 +147,24 @@ export function ArticleEditor({ content, autosave, articleId, onCitationClick }:
 
   return (
     <div>
-      <Toolbar editor={editor} media={media} illustration={illustration} />
+      <Toolbar
+        editor={editor}
+        media={media}
+        illustration={illustration}
+        picturesEditable={picturesEditable}
+        writesPrompt={writesPrompt}
+        onWritePrompt={() => setWritesPrompt((open) => !open)}
+      />
+      {picturesEditable && writesPrompt && editor ? (
+        <PicturePrompt editor={editor} illustration={illustration} />
+      ) : null}
+      {picturesEditable && editor && !hasPicture(editor) ? (
+        <p role="status" className={MEDIA_ERROR}>
+          This draft has no picture. Press Describe picture to have one drawn from
+          your words, or Upload picture to add your own - it is cropped to fit the
+          article and the feed tile.
+        </p>
+      ) : null}
       <EditorContent editor={editor} className={EDITOR_SURFACE} />
       {media.error ? (
         <p role="alert" className={MEDIA_ERROR}>
@@ -155,6 +184,57 @@ export function ArticleEditor({ content, autosave, articleId, onCitationClick }:
       </div>
     </div>
   );
+}
+
+/**
+ * The reviewer's own words for the picture, drawn for the article and its tile.
+ *
+ * The words stay after a draw: getting a picture right takes a few tries, and
+ * each one is a small change to the last.
+ */
+function PicturePrompt({
+  editor,
+  illustration,
+}: {
+  editor: Editor;
+  illustration: Illustration;
+}) {
+  const [prompt, setPrompt] = useState("");
+  return (
+    <form
+      className={PICTURE_PROMPT_ROW}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void illustration.regenerate("both", editor, prompt.trim());
+      }}
+    >
+      <input
+        value={prompt}
+        onChange={(event) => setPrompt(event.target.value)}
+        aria-label="Describe the picture"
+        placeholder="A cup of chamomile tea on a windowsill, soft blue background"
+        maxLength={300}
+        className={NEW_RUN_TOPIC_FIELD}
+      />
+      <button
+        type="submit"
+        disabled={!prompt.trim() || illustration.working !== null}
+        title="Draw the article's picture and the feed tile's from these words. Two renders."
+        className={toolbarButton(false)}
+      >
+        {illustration.working === "both" ? "Generating…" : "Draw it"}
+      </button>
+    </form>
+  );
+}
+
+function hasPicture(editor: Editor): boolean {
+  let found = false;
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === "image") found = true;
+    return !found;
+  });
+  return found;
 }
 
 /**
@@ -200,12 +280,19 @@ function Toolbar({
   editor,
   media,
   illustration,
+  picturesEditable,
+  writesPrompt,
+  onWritePrompt,
 }: {
   editor: Editor | null;
   media: MediaInsert;
   illustration: Illustration;
+  picturesEditable: boolean;
+  writesPrompt: boolean;
+  onWritePrompt: () => void;
 }) {
   const filePicker = useRef<HTMLInputElement>(null);
+  const coverPicker = useRef<HTMLInputElement>(null);
   if (!editor) return null;
 
   const marks = [
@@ -267,38 +354,75 @@ function Toolbar({
         Video
       </button>
 
-      {/*
-        Beside Image because they produce the same thing by another route. These
-        are the only controls on this screen that spend money per press - a GPU
-        render each on a hosted provider - which is why the server keeps a
-        budget in front of them and answers 429 with the wait.
+      {picturesEditable ? (
+        <>
+          {/*
+            Beside Image because they produce the same thing by another route. These
+            are the only controls on this screen that spend money per press - a GPU
+            render each on a hosted provider - which is why the server keeps a
+            budget in front of them and answers 429 with the wait.
 
-        Two buttons rather than one because an article has two pictures and they
-        are judged in different places. This pair redraws the picture in the
-        prose, which is the one visible from here; the tile's own is redrawn
-        from Show draft, where a reviewer can see what changed. "…and the tile"
-        stays because it is the only way to get a pair drawn from one seed, and
-        because it is one press rather than two when neither picture is right.
-      */}
-      <button
-        type="button"
-        onClick={() => void illustration.regenerate("picture", editor)}
-        disabled={illustration.working !== null || media.uploading}
-        title="Draw the article's own picture again, with a new seed. One render."
-        className={toolbarButton(false)}
-      >
-        {illustration.working === "picture" ? "Generating…" : "Regenerate picture"}
-      </button>
+            Two buttons rather than one because an article has two pictures and they
+            are judged in different places. This pair redraws the picture in the
+            prose, which is the one visible from here; the tile's own is redrawn
+            from Show draft, where a reviewer can see what changed. "…and the tile"
+            stays because it is the only way to get a pair drawn from one scene, and
+            because it is one press rather than two when neither picture is right.
+          */}
+          <button
+            type="button"
+            onClick={() => void illustration.regenerate("picture", editor)}
+            disabled={illustration.working !== null || media.uploading}
+            title="Draw the article's own picture again, from a new scene. One render."
+            className={toolbarButton(false)}
+          >
+            {illustration.working === "picture" ? "Generating…" : "Regenerate picture"}
+          </button>
 
-      <button
-        type="button"
-        onClick={() => void illustration.regenerate("both", editor)}
-        disabled={illustration.working !== null || media.uploading}
-        title="Draw the article's picture and the feed tile's, from one new seed. Two renders."
-        className={toolbarButton(false)}
-      >
-        {illustration.working === "both" ? "Generating…" : "…and the tile"}
-      </button>
+          <button
+            type="button"
+            onClick={() => void illustration.regenerate("both", editor)}
+            disabled={illustration.working !== null || media.uploading}
+            title="Draw the article's picture and the feed tile's, from one new scene. Two renders."
+            className={toolbarButton(false)}
+          >
+            {illustration.working === "both" ? "Generating…" : "…and the tile"}
+          </button>
+
+          <button
+            type="button"
+            onClick={onWritePrompt}
+            aria-expanded={writesPrompt}
+            title="Write what the picture should show and have it drawn."
+            className={toolbarButton(writesPrompt)}
+          >
+            Describe picture
+          </button>
+
+          <button
+            type="button"
+            onClick={() => coverPicker.current?.click()}
+            disabled={illustration.working !== null || media.uploading}
+            title="Use a picture from this computer for the article and its feed tile. It is cropped to fit both."
+            className={toolbarButton(false)}
+          >
+            {illustration.working === "upload" ? "Uploading…" : "Upload picture"}
+          </button>
+
+          <input
+            ref={coverPicker}
+            type="file"
+            aria-label="Picture for the article and its feed tile"
+            accept={ACCEPTED_IMAGE_TYPES}
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void illustration.upload(file, editor);
+            }}
+          />
+        </>
+      ) : null}
 
       {/*
         The button is the control; this input only opens the file dialog. It is

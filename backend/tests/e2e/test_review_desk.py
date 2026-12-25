@@ -8,11 +8,18 @@ browser uses.
 from __future__ import annotations
 
 import copy
+import io
+import json
+from datetime import timedelta
 from typing import Any
 
 import pytest
+from PIL import Image
 
-from tests.e2e.support import seed_published
+from app.api.deps import get_illustration_throttle
+from app.security.spend_throttle import Budget
+from app.services.illustration import feed_prompts
+from tests.e2e.support import FakePainter, seed_published
 
 UNKNOWN_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -218,6 +225,159 @@ async def test_a_rejected_article_cannot_be_classified(
     response = client.patch(
         f"/api/console/articles/{article_id}/subject",
         json={"subject": "fitness"},
+        headers=console,
+    )
+    assert response.status_code == 409
+
+
+# --- the article's picture -----------------------------------------------------
+
+
+async def test_a_run_with_pictures_writes_the_pair_and_the_next_article_sees_it(
+    client: Any, console: dict[str, str], run_worker: Any, factory: Any
+) -> None:
+    draft = await _draft(client, console, lambda: run_worker(pictures=True))
+    [lead] = [n for n in draft["originalContent"]["content"] if n["type"] == "image"]
+    card = client.get(f"/api/console/articles/{draft['id']}/card", headers=console).json()
+    assert card["imageIsGeneratedCover"] and card["image"] != lead["attrs"]["src"]
+
+    async with factory() as db:
+        [prompt] = await feed_prompts(db, "anything")
+    assert "pumpkin seeds" in prompt
+
+
+async def test_a_reviewers_own_picture_is_cropped_for_the_article_and_the_tile(
+    client: Any, console: dict[str, str], run_worker: Any
+) -> None:
+    """What the desk asks for when no picture could be generated."""
+    draft = await _draft(client, console, run_worker)
+    assert not [n for n in draft["originalContent"]["content"] if n["type"] == "image"]
+
+    photo = io.BytesIO()
+    Image.new("RGB", (2000, 900), "green").save(photo, "PNG")
+    article = f"/api/console/articles/{draft['id']}"
+    upload = f"{article}/illustration/upload"
+
+    refused = client.post(upload, files={"file": ("a.png", b"not an image")}, headers=console)
+    assert refused.status_code == 415
+
+    made = client.post(
+        upload,
+        files={"file": ("a.png", photo.getvalue())},
+        data={"alt": "green leaves"},
+        headers=console,
+    ).json()
+    sizes = [
+        Image.open(io.BytesIO(client.get(made[frame]["src"]).content)).size
+        for frame in ("lead", "cover")
+    ]
+    assert sizes == [(1216, 832), (864, 1152)]
+
+    # The console puts the lead in the document; the tile then shows the cover.
+    doc = copy.deepcopy(draft["originalContent"])
+    doc["content"].insert(0, {"type": "image", "attrs": made["lead"]})
+    saved = client.patch(f"{article}/content", json={"content": doc}, headers=console)
+    assert saved.status_code < 300
+    card = client.get(f"{article}/card", headers=console).json()
+    assert (card["image"], card["imageAlt"]) == (made["cover"]["src"], "green leaves")
+
+
+async def test_a_reviewer_has_a_picture_drawn_from_their_own_words(
+    client: Any, console: dict[str, str], run_worker: Any, factory: Any, monkeypatch: Any
+) -> None:
+    """The light model is not asked, text and brands stay banned, and no database
+    connection is held while a picture is drawn."""
+    from app.api.console import review
+
+    sessions: list[Any] = []
+    drawn_in_transaction: list[bool] = []
+
+    async def spy(session: Any, product: str) -> list[str]:
+        sessions.append(session)
+        return await feed_prompts(session, product)
+
+    class Painter(FakePainter):
+        async def render(self, request: Any) -> Any:
+            drawn_in_transaction.append(sessions[-1].in_transaction())
+            return await super().render(request)
+
+    def no_model(_: Any) -> None:
+        raise AssertionError("the reviewer already wrote the scene")
+
+    monkeypatch.setattr(review, "feed_prompts", spy)
+    monkeypatch.setattr(review, "build_image_client", lambda _: Painter())
+    monkeypatch.setattr(review, "build_scene_model", no_model)
+    draft = await _draft(client, console, run_worker)
+    url = f"/api/console/articles/{draft['id']}/illustration"
+
+    refused = client.post(url, json={"prompt": "a jar with a logo"}, headers=console)
+    assert refused.status_code == 422 and '"logo"' in refused.json()["detail"]
+
+    made = client.post(url, json={"prompt": "a blue bowl of seeds"}, headers=console)
+    assert made.status_code == 200 and "a blue bowl of seeds" in made.json()["lead"]["alt"]
+    assert drawn_in_transaction == [False, False]
+    async with factory() as db:
+        [stored] = await feed_prompts(db, "anything")
+    assert "a blue bowl of seeds" in stored
+
+    # AWS stops the request at 29 seconds; the desk must say so before that.
+    monkeypatch.setitem(review.DRAW_SECONDS, "server", 0.0)
+    late = client.post(url, json={"prompt": "a red bowl of seeds"}, headers=console)
+    assert late.status_code == 502 and "it took too long" in late.json()["detail"]
+
+    # Two pictures drawn and two that may have been: a budget of four is spent.
+    monkeypatch.setattr(
+        get_illustration_throttle(), "_budget", Budget(4, timedelta(minutes=10))
+    )
+    spent = client.post(url, json={"prompt": "a red bowl of seeds"}, headers=console)
+    assert spent.status_code == 429
+
+
+async def test_the_scene_writer_sees_this_products_covers_first(
+    factory: Any, reviewer: str
+) -> None:
+    """However old: a busy feed must not push a product's own covers out of sight."""
+    import sqlalchemy as sa
+
+    from app.services.illustration import FEED_COVERS
+
+    async def cover(product: str, day: int, status: str = "pending_review") -> None:
+        article_id, _ = await seed_published(factory, reviewer, headline=product, status=status)
+        async with factory() as db:
+            await db.execute(
+                sa.text(
+                    "UPDATE articles SET product = :product, generated_imagery = CAST(:pair AS"
+                    " jsonb), created_at = timestamptz '2026-01-01' + :day * interval '1 day'"
+                    " WHERE id = :id"
+                ),
+                {
+                    "product": product,
+                    "day": day,
+                    "id": article_id,
+                    "pair": json.dumps({"lead": {"prompt": f"{product} {day}"}}),
+                },
+            )
+            await db.commit()
+
+    await cover("Magnesium", 0)
+    await cover("Magnesium", 1, status="rejected")
+    for day in range(2, FEED_COVERS + 3):
+        await cover("Zinc", day)
+    async with factory() as db:
+        prompts = await feed_prompts(db, "magnesium")
+    assert prompts[:2] == ["Magnesium 0", f"Zinc {FEED_COVERS + 2}"]
+    assert len(prompts) == FEED_COVERS and "Magnesium 1" not in prompts
+
+
+async def test_a_published_articles_picture_cannot_be_replaced_by_upload(
+    client: Any, console: dict[str, str], factory: Any, reviewer: str
+) -> None:
+    article_id, _ = await seed_published(factory, reviewer, headline="Live thing")
+    photo = io.BytesIO()
+    Image.new("RGB", (800, 800)).save(photo, "PNG")
+    response = client.post(
+        f"/api/console/articles/{article_id}/illustration/upload",
+        files={"file": ("a.png", photo.getvalue())},
         headers=console,
     )
     assert response.status_code == 409

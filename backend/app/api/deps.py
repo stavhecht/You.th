@@ -160,7 +160,7 @@ ReviewerResetThrottleDep = Annotated[LoginThrottle, Depends(get_reviewer_reset_t
 #:
 #: Not a ``LoginThrottle`` instance, because it is not counting the same thing.
 #: The three above count *failures* on unauthenticated endpoints and are keyed
-#: by IP and address; this one counts *successes* on an authenticated one and
+#: by IP and address; this one counts *renders asked for* on an authenticated one and
 #: is keyed by reviewer id. What it protects is the project's inference credit
 #: rather than the process — regenerate is the only console action that bills
 #: an external provider per press. See ``security/spend_throttle.py``.

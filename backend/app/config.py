@@ -655,19 +655,22 @@ class Settings(BaseSettings):
     #: because a picture is decorative and the API must still boot for review,
     #: publishing and the public feed.
     image_gen_key: str = ""
+    #: Kept by decision 2026-12-25; the five models compared then are in
+    #: imagery/CLAUDE.md. A replacement must be mapped as text-to-image on Hugging
+    #: Face; FLUX.2 klein and FLUX 3 klein are image-to-image and refuse this call.
     image_model: str = "black-forest-labs/FLUX.1-schnell"
-    #: Which inference provider serves the model. 'auto' picks the fastest
-    #: available and fails over; name one (nscale, fal-ai, replicate, together)
-    #: for consistent latency and billing.
+    #: Which inference provider serves the model. 'auto' takes the first available
+    #: in the account's order; name one (fal-ai, wavespeed, replicate) for
+    #: consistent latency and billing.
     image_inference_provider: str = "auto"
-    #: Generous: two renders run back to back and a cold provider can take a
-    #: while to answer the first one.
-    image_timeout_seconds: float = 120.0
-    #: FLUX.1-schnell is distilled for 1-4 steps at guidance 0.0 — these are the
-    #: model card's numbers, not tuning knobs. Raising steps costs credits and
-    #: buys nothing on a *schnell* checkpoint.
+    #: Per attempt; each render is tried up to four times. A warm one takes 6-10 s.
+    image_timeout_seconds: float = 60.0
+    #: The model card's number for FLUX.1-schnell, not a tuning knob.
     image_steps: int = 4
-    image_guidance_scale: float = 0.0
+    #: Unset sends nothing and the provider uses the model's own default. The old
+    #: 0.0 for FLUX.1-schnell is refused by fal-ai with a 422 (measured
+    #: 2026-12-25), which failed every render.
+    image_guidance_scale: float | None = None
     #: The article's lead image: landscape, for a 760px prose column.
     image_lead_width: int = 1216
     image_lead_height: int = 832
@@ -678,11 +681,6 @@ class Settings(BaseSettings):
     #: severe one on half of them.
     image_cover_width: int = 864
     image_cover_height: int = 1152
-    #: 'crop' | 'render'. 'crop' renders the lead once and centre-crops the
-    #: cover out of it (to the cover's aspect ratio): one billed render per
-    #: article instead of two, and the two frames are provably one photograph.
-    #: 'render' draws the cover as a second generation at the cover size.
-    image_cover_mode: str = "crop"
 
     @field_validator(
         "cors_origins",
@@ -890,10 +888,6 @@ class Settings(BaseSettings):
             raise ValueError(
                 "research_trigger_token must be at least 32 characters; it is the "
                 "only thing guarding /api/automation/*"
-            )
-        if self.image_cover_mode not in ("crop", "render"):
-            raise ValueError(
-                f"image_cover_mode must be 'crop' or 'render', got {self.image_cover_mode!r}"
             )
         return self
 

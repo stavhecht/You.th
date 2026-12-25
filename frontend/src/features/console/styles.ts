@@ -236,6 +236,7 @@ export const SIDEBAR_SOURCES = "mt-6";
  * where a reviewer's hand rests *before* they have read anything.
  */
 export const DECISION_BLOCK = "mt-6 border-t-2 border-rule pt-[13px]";
+export const TILE_PICTURE = "mt-3 w-40 rounded-field";
 export const APPROVE_BUTTON = `${PRIMARY} mt-3 w-full`;
 export const REJECT_REASON_FIELD = `${FIELD} mt-2.5 py-2.5 text-meta`;
 export const REJECT_BUTTON = `${SECONDARY} mt-2 w-full`;
@@ -407,6 +408,10 @@ export function toolbarButton(active: boolean): string {
     active ? "bg-ink text-ground" : "text-ink-2 hover:bg-ground hover:text-ink"
   }`;
 }
+
+/** The reviewer's own words for the picture, under the toolbar that opens it. */
+export const PICTURE_PROMPT_ROW =
+  "flex flex-wrap items-center gap-2 border border-t-0 border-rule-soft bg-surface p-1.5";
 
 /** Separates the two marks from the two things that insert a block. */
 export const TOOLBAR_DIVIDER = "mx-1.5 h-4 w-px bg-rule-soft";

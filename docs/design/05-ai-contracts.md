@@ -71,7 +71,7 @@ handle set the model saw.
 - **The rewrite is validated like any draft.** A second failure is stored `validation_failed`
   exactly as before. A rewrite that errors keeps the first draft, which then fails again the
   same way. The invariant is unchanged: a failing draft never reaches the queue.
-- **ILLUSTRATE keeps the pictures already drawn.** They are claim-free, so the rewrite cannot
+- **ILLUSTRATE keeps the pictures already drawn.** They do not depend on the wording, so the rewrite cannot
   change what they should show, and redrawing would bill again.
 - **Stage-row ordinals stay unique.** They are offset by `refine_round + revise_round`.
 

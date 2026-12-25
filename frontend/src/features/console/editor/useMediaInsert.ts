@@ -28,6 +28,19 @@ import { youtubeIdFromUrl } from "@/lib/media";
 /** Mirrors the server's allowlist, which is enforced on the bytes themselves. */
 export const ACCEPTED_IMAGE_TYPES = "image/png,image/jpeg,image/gif,image/webp";
 
+/**
+ * Empty alt is a real answer - it marks the image decorative - which is why the
+ * prompt says what an empty one means rather than nagging. Null means Cancel.
+ */
+export function askForAltText(name: string): string | null {
+  const alt = window.prompt(
+    `Describe "${name}" for readers using a screen reader.\n` +
+      "Leave this empty if the image is decorative.",
+    "",
+  );
+  return alt === null ? null : alt.trim();
+}
+
 export interface MediaInsert {
   /** True while an upload is in flight - the toolbar disables itself. */
   uploading: boolean;
@@ -61,18 +74,12 @@ export function useMediaInsert(): MediaInsert {
       for (const file of images) {
         const { src } = await uploadMedia(file);
         // Asked once per image, and after the upload rather than before, so a
-        // failed upload never costs the reviewer an answer. Empty alt is a
-        // real answer - it marks the image decorative - which is why the
-        // prompt says what an empty one means rather than nagging.
-        const alt = window.prompt(
-          `Describe "${file.name}" for readers using a screen reader.\n` +
-            "Leave this empty if the image is decorative.",
-          "",
-        );
+        // failed upload never costs the reviewer an answer.
+        const alt = askForAltText(file.name) ?? "";
         editor
           .chain()
           .focus()
-          .insertContent({ type: "image", attrs: { src, alt: alt?.trim() ?? "" } })
+          .insertContent({ type: "image", attrs: { src, alt } })
           .run();
       }
     } catch (failure) {

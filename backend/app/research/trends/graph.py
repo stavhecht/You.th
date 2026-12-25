@@ -30,8 +30,8 @@ load_config -> collect_sources -> normalize_items -> cluster_topics
 **Nothing here judges scientific evidence or calls PubMed, Europe PMC, the
 extraction model or the article pipeline** — ``test_trend_scope.py`` holds the
 imports to that. The model calls are triage, which reads what a phrase
-*means*, and the topic review (``research/review.py``, off until it measures
-better), which judges its wording; neither judges whether a claim is true.
+*means*, and the topic review (``research/review.py``),
+which judges its wording; neither judges whether a claim is true.
 """
 
 from __future__ import annotations

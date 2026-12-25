@@ -202,10 +202,9 @@ only one side is updated.
 Embeddings are **outside** the ledger on purpose (~1% of a run, and widening
 `EmbeddingProvider` changes its return type and every caller). Say "not measured", not "free".
 **Generated images are outside it for a stronger reason**: an image is billed per render, and
-this table prices four token columns. `IllustrateStage` therefore never calls `record_usage` —
-a model id written against four zeros is exactly the "unpriced model reads as free" mistake
-`pricing.py` exists to refuse. Count, seed, latency and model go into `metrics` instead, and a
-run's `estimatedCostUsd` excludes image spend.
+this table prices four token columns. `IllustrateStage` records the light model's scene call and
+not the renders; count, seed, latency and image model go into `metrics` instead, and a run's
+`estimatedCostUsd` excludes image spend.
 
 The two pre-existing runs were backfilled from the old `metrics` JSONB, and their stage rows sum
 to ~328 fewer input tokens than the run rollup: extraction's *input* count was never in

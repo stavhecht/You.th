@@ -56,7 +56,7 @@ export function useAutosave(
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<TipTapDoc | null>(null);
-  const inFlight = useRef(false);
+  const running = useRef<Promise<boolean> | null>(null);
   const base = useRef<TipTapDoc | null>(loaded ?? null);
   const conflicted = useRef(false);
 
@@ -77,35 +77,39 @@ export function useAutosave(
       clearTimeout(timer.current);
       timer.current = null;
     }
+    // One save at a time. What was typed during it is still pending, so its turn
+    // comes next, and a caller is never told "not saved" about a save under way.
+    while (running.current) await running.current;
     const doc = pending.current;
     if (!doc) return true;
-    // A save is already running; its own completion decides the outcome.
-    if (inFlight.current || conflicted.current) return false;
+    if (conflicted.current) return false;
 
-    inFlight.current = true;
-    setState("saving");
-    try {
-      await save(articleId, doc, base.current);
-      base.current = doc;
-      // Only clear the buffer if nothing newer arrived while in flight.
-      if (pending.current === doc) {
+    const saveOnce = async () => {
+      setState("saving");
+      try {
+        await save(articleId, doc, base.current);
+        base.current = doc;
+        // Newer typing keeps the state at "saving": its own flush sends it.
+        if (pending.current !== doc) return pending.current === null;
         pending.current = null;
+        setState("saved");
+        return true;
+      } catch (error) {
+        // Keep `pending` so the next schedule() or flush() retries the edit
+        // rather than silently discarding the reviewer's work.
+        if (error instanceof ApiError && error.status === 412) {
+          conflicted.current = true;
+          setState("conflict");
+        } else {
+          setState("error");
+        }
+        return false;
+      } finally {
+        running.current = null;
       }
-      setState("saved");
-      return pending.current === null;
-    } catch (error) {
-      // Keep `pending` so the next schedule() or flush() retries the edit
-      // rather than silently discarding the reviewer's work.
-      if (error instanceof ApiError && error.status === 412) {
-        conflicted.current = true;
-        setState("conflict");
-      } else {
-        setState("error");
-      }
-      return false;
-    } finally {
-      inFlight.current = false;
-    }
+    };
+    running.current = saveOnce();
+    return running.current;
   }, [articleId, save]);
 
   const schedule = useCallback(

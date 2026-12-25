@@ -55,7 +55,7 @@ import {
   PREVIEW_TITLE,
   TOP_BAR_ACTION,
 } from "./styles";
-import { useIllustration } from "./useIllustration";
+import type { Illustration } from "./useIllustration";
 import type { CardPreview, FeedCard } from "@/types/api";
 
 /** How many published tiles to stand the draft among. */
@@ -66,12 +66,13 @@ const MY_POSITION = 3;
 
 interface Props {
   articleId: string;
+  /** The page's own, so a redraw here holds Publish back too. */
+  illustration: Illustration;
   onClose: () => void;
 }
 
-export function FeedPreview({ articleId, onClose }: Props) {
+export function FeedPreview({ articleId, illustration, onClose }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const illustration = useIllustration(articleId);
 
   const preview = useQuery({
     queryKey: consoleKeys.card(articleId),
@@ -107,18 +108,6 @@ export function FeedPreview({ articleId, onClose }: Props) {
     (item) => item.slug !== card?.slug,
   );
 
-  /**
-   * Redraw the cover, then re-derive the tile from the server.
-   *
-   * No editor is passed and none is needed: the cover is not in the document.
-   * That is what makes this the cheap, self-contained half of the pair - the
-   * article the reviewer has been editing is not touched, so there is nothing
-   * to flush and nothing that can be clobbered.
-   */
-  async function redrawTile() {
-    if (await illustration.regenerate("tile")) await preview.refetch();
-  }
-
   return (
     <div
       className={PREVIEW_OVERLAY}
@@ -147,9 +136,11 @@ export function FeedPreview({ articleId, onClose }: Props) {
             {card?.imageIsGeneratedCover ? (
               <button
                 type="button"
-                onClick={() => void redrawTile()}
+                // No editor: the cover is not in the document, so nothing the
+                // reviewer has been editing is touched.
+                onClick={() => void illustration.regenerate("tile")}
                 disabled={illustration.working !== null}
-                title="Draw this tile's picture again, with a new seed. One render; the article's own picture is untouched."
+                title="Draw this tile's picture again, from a new scene. One render; the article's own picture is untouched."
                 className={TOP_BAR_ACTION}
               >
                 {illustration.working === "tile" ? "Generating…" : "Redraw tile"}
@@ -203,10 +194,10 @@ export function FeedPreview({ articleId, onClose }: Props) {
 /** Says which of the tile's three picture states this is, and what breaks it. */
 function describePicture(card: CardPreview): string {
   if (card.image === null) {
-    return "No picture, so the feed draws a typographic tile. That is the design's resting state, not a missing image.";
+    return "No picture, so the feed draws a typographic tile. Add one with Upload picture in the editor.";
   }
   if (card.imageIsGeneratedCover) {
-    return "The tile shows the portrait frame drawn for this article. Redrawing it here leaves the article's own picture alone. Replace or remove that picture in the editor and the pairing breaks, so the tile falls back to the article's own first image.";
+    return "The tile shows this article's portrait picture. Redrawing it here leaves the article's own picture alone. Replace or remove that picture in the editor and the pairing breaks, so the tile falls back to the article's own first image.";
   }
   return "The tile shows the article's own first picture, cropped to fit, so it is changed by changing the article, not the tile.";
 }

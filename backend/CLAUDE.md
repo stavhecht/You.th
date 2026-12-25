@@ -261,7 +261,8 @@ tells you which code to trust):
   through `host.docker.internal`. News API has not been called: no key is configured.
 - **Measured and not built 2026-09-30: local FLUX (mflux, 4-bit schnell).** On the 16 GB M2 Pro
   it took 198 s and 18.4 GB of peak GPU memory for one 1216×832 image, with swap growing from
-  6.2 to 16.8 GB. Hosted FLUX with crop mode (one render per article) was chosen instead.
+  6.2 to 16.8 GB. Hosted rendering was chosen instead; the current model and
+  settings are in [app/imagery/CLAUDE.md](app/imagery/CLAUDE.md).
 - **Not exercised.** Anthropic: the client and its token accounting are written against
   documented response shapes only. Since 2026-12-03 they are tested against stubbed HTTP
   responses through the real SDK (`tests/unit/test_anthropic_client.py`), which found and fixed

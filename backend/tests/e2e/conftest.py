@@ -151,6 +151,7 @@ def run_worker(
         provider: FakeProvider | None = None,
         writer: ScriptedWriter | None = None,
         extraction: FakeExtraction | None = None,
+        pictures: bool = False,
     ) -> None:
         provider = provider or FakeProvider([paper(n) for n in range(1, 4)])
         monkeypatch.setattr(runner, "get_session_factory", lambda: factory)
@@ -158,7 +159,11 @@ def run_worker(
             runner,
             "build_default_pipeline",
             lambda session, _settings: build_stages(
-                session, provider=provider, writer=writer, extraction=extraction
+                session,
+                provider=provider,
+                writer=writer,
+                extraction=extraction,
+                pictures=pictures,
             ),
         )
         worker = PipelineWorker(poll_interval=0.01, sweep_interval=3600)

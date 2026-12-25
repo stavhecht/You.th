@@ -1,6 +1,6 @@
 # Serverless deployment (Terraform)
 
-The whole app on AWS without a server to keep running. It is the "3b" option: Lambda, Amplify, RDS, ECS on demand, and EventBridge Scheduler. **Nothing here has been applied to a real account yet.** `terraform validate` passes, and the app's side is tested against stubs (`backend/tests/unit/test_serverless.py`, `backend/tests/db/test_shared_throttle.py`). The first deployment is where AWS answers for real for the first time.
+The whole app on AWS without a server to keep running. It is the "3b" option: Lambda, Amplify, RDS, ECS on demand, and EventBridge Scheduler. **Nothing here has been applied to a real account yet.** `terraform validate` passes, and the app's side is tested against stubs (`backend/tests/unit/test_serverless.py`, `backend/tests/db/test_shared_throttle.py`). On 2026-12-25 the built images also ran locally: `scripts.migrate`, `scripts.seed_admin` and the worker against a fresh Postgres, and the API and the tick in AWS's Lambda emulator. The first deployment is where AWS answers for real for the first time.
 
 ## What runs where
 

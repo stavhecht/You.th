@@ -1,10 +1,11 @@
 /**
- * The sign-in popup, the only way to sign in: there is no /signin page. With
+ * The account popup, the only way to sign in or sign up: neither has a page. With
  * your password, or with Google (`GoogleButton`) once GOOGLE_CLIENT_ID is set.
  *
  * One instance for the whole site, held by `LoginPopupProvider`; anything that
- * offers "Sign in" calls `useLoginPopup()`. Three views: sign in, ask for a
- * reset link, and "we sent you a link". Choosing the new password stays a page
+ * offers "Sign in" or "Create an account" calls `useLoginPopup()`. Four views:
+ * sign in, create an account (`SignupForm`), ask for a reset link, and
+ * "we sent you a link". Choosing the new password stays a page
  * (`/forgot-password?token=`), because the email links there.
  *
  * The reset request says the same thing whether or not an account exists: the
@@ -26,10 +27,11 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 
 import { useReader } from "@/features/reader/auth";
 import { RevealToggle } from "@/features/reader/PasswordParts";
+import { SignupForm } from "@/features/reader/SignupForm";
 import { GoogleButton, GoogleNotice } from "@/features/shell/GoogleButton";
 import { useToast } from "@/features/shell/toast";
 import {
@@ -50,9 +52,10 @@ import { EMAIL_HINT, isEmail } from "@/lib/email";
 const INPUT_LABEL = `${FIELD_LABEL} pl-2`;
 const TEXT_BUTTON = "underline";
 
-type View = "signin" | "forgot" | "sent";
+type StartView = "signin" | "signup" | "forgot";
+type View = StartView | "sent";
 
-const LoginPopupContext = createContext<((view?: "signin" | "forgot") => void) | null>(null);
+const LoginPopupContext = createContext<((view?: StartView) => void) | null>(null);
 
 export function LoginPopupProvider({ children }: { children: ReactNode }) {
   const { login, loginWithGoogle, signedIn } = useReader();
@@ -69,7 +72,7 @@ export function LoginPopupProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  const show = useCallback((start: "signin" | "forgot" = "signin") => {
+  const show = useCallback((start: StartView = "signin") => {
     setView(start);
     setError(null);
     setShowPassword(false);
@@ -81,7 +84,11 @@ export function LoginPopupProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
-    if (isOpen && !node.open) node.showModal();
+    if (isOpen && !node.open) {
+      node.showModal();
+      // The browser picks the close button, and a space typed there closes the popup.
+      node.querySelector("input")?.focus();
+    }
     if (!isOpen && node.open) node.close();
   }, [isOpen]);
 
@@ -137,7 +144,7 @@ export function LoginPopupProvider({ children }: { children: ReactNode }) {
         type="email"
         required
         // Only matters when switching views: the control that had focus is gone.
-        // On first open showModal() places focus itself.
+        // On first open the effect above focuses the first field.
         autoFocus
         autoComplete="email"
         placeholder="your@email.com"
@@ -178,7 +185,18 @@ export function LoginPopupProvider({ children }: { children: ReactNode }) {
               </svg>
             </button>
 
-            {view === "sent" ? (
+            {view === "signup" ? (
+              <div className="space-y-4 px-6 pb-6 pt-5">
+                <div className={PAGE_KICKER}>New here?</div>
+                <h2 id="login-popup-title" className={PAGE_TITLE}>
+                  Create your account.
+                </h2>
+                <p className={PAGE_STANDFIRST}>
+                  Your account keeps your folders and saved articles on every device.
+                </p>
+                <SignupForm onDone={close} onSignIn={() => go("signin")} onLeave={close} />
+              </div>
+            ) : view === "sent" ? (
               <div className="space-y-4 px-6 pb-6 pt-5">
                 <div className={PAGE_KICKER}>Check your email</div>
                 <h2 id="login-popup-title" className={PAGE_TITLE}>
@@ -263,9 +281,9 @@ export function LoginPopupProvider({ children }: { children: ReactNode }) {
                         Forgot your password?
                       </button>
                       <span aria-hidden> · </span>
-                      <Link to="/join" onClick={close} className={TEXT_BUTTON}>
+                      <button type="button" onClick={() => go("signup")} className={TEXT_BUTTON}>
                         Still don&apos;t have a user? Create one
-                      </Link>
+                      </button>
                     </>
                   )}
                 </p>
@@ -281,22 +299,22 @@ export function LoginPopupProvider({ children }: { children: ReactNode }) {
 }
 
 /** Open the popup, on sign in unless told otherwise. No-op outside the provider. */
-export function useLoginPopup(): (view?: "signin" | "forgot") => void {
+export function useLoginPopup(): (view?: StartView) => void {
   return useContext(LoginPopupContext) ?? noop;
 }
 
 function noop(): void {}
 
 /**
- * The old /signin address, for bookmarks and saved logins: the feed with the
- * popup open. Waits for the session check, so a signed-in reader gets no popup.
+ * The old /signin and /join addresses, for bookmarks and saved logins: the feed
+ * with the popup open. Waits for the session check, so a signed-in reader gets no popup.
  */
-export function SignInRedirect() {
+export function PopupRedirect({ view }: { view: StartView }) {
   const { status } = useReader();
   const open = useLoginPopup();
   useEffect(() => {
-    if (status === "anonymous") open();
-  }, [status, open]);
+    if (status === "anonymous") open(view);
+  }, [status, open, view]);
   return status === "loading" ? null : <Navigate to="/" replace />;
 }
 

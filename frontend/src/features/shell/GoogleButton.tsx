@@ -124,7 +124,7 @@ export function GoogleButton({
 }
 
 /**
- * The notice at the point of collection, as on /join: a first Google sign-in
+ * The notice at the point of collection, as on the sign-up form: a first Google sign-in
  * creates an account. Shown at the foot of the popup, only when Google is on.
  */
 export function GoogleNotice({ onLeave }: { onLeave: () => void }) {

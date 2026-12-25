@@ -60,7 +60,7 @@ Two route groups that share only `App.tsx`:
 
 | Group | Paths | Chrome |
 |---|---|---|
-| Public | `/`, `/a/:slug`, `/about`, `/join`, `/you`, `/contact` | site bar, category drawer, mobile tabs |
+| Public | `/`, `/a/:slug`, `/about`, `/you`, `/contact` | site bar, category drawer, mobile tabs |
 | Review | `/review`, `/review/login`, `/review/article/:id` | its own bar; nothing public links to it |
 
 The review desk moved off `/console` and renders none of the public chrome. That

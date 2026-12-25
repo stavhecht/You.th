@@ -43,7 +43,7 @@ PUBLIC_JWT_SECRETS = frozenset(
 _EVIDENCE_STATUSES = ("none", "limited", "emerging", "moderate", "strong")
 #: Mirrored by ``research/contracts.py::SOURCE_NAMES``, for the same reason.
 _TREND_SOURCES = (
-    "google_trends", "rss", "google_news", "gdelt", "news", "web", "youtube",
+    "google_trends", "rss", "google_news", "gdelt", "news", "web", "youtube", "wikipedia",
 )
 #: How far back trend status and newness read a topic's observations.
 _TREND_STATUS_LOOKBACK_DAYS = 56
@@ -438,7 +438,7 @@ class Settings(BaseSettings):
     #: (non-commercial RSS feed) are dev-only: ``research/factory.py``
     #: automatically excludes them when ``ENVIRONMENT=production``.
     research_enabled_sources: CsvList = [
-        "google_trends", "rss", "gdelt", "news", "web", "youtube",
+        "google_trends", "rss", "gdelt", "news", "web", "youtube", "wikipedia",
     ]
     #: Requests a run may send each source. Bounds cost and time; a source that
     #: runs out is reported `skipped: budget`, which is unmeasured, never zero.
@@ -543,6 +543,10 @@ class Settings(BaseSettings):
     #: Switch to pause News API without deleting the key from `.env` (falls
     #: back to DuckDuckGo news in development only).
     news_api_enabled: bool = True
+    #: Currents API key (currentsapi.services). Its free plan allows commercial
+    #: use with attribution, so it is a production news source; with News API
+    #: also configured, News API is asked first.
+    currents_api_key: str = ""
     #: Brave Search API subscription token. Empty falls back to DuckDuckGo
     #: (ddgs) in development, and skips ``web`` in production.
     brave_search_api_key: str = ""
@@ -550,7 +554,7 @@ class Settings(BaseSettings):
     youtube_api_key: str = ""
     #: `search.list` calls a run may make (100 quota units each, of a default
     #: 10,000 a day). Statistics lookups cost 1 unit and are not counted here.
-    youtube_max_searches_per_run: int = 10
+    youtube_max_searches_per_run: int = 25
 
     # --- social listening and product discovery (app/social, app/products) ---
     #: The collection scheduler (API process) enqueues a daily social

@@ -20,6 +20,7 @@ import type { Page, Response } from "@playwright/test";
 
 import { PUBLISHED, expect, test } from "./fixtures";
 
+// /join is the feed with the sign-up popup open.
 const PAGES = ["/", "/about", "/join", "/contact"];
 
 /**
@@ -68,6 +69,7 @@ async function expectTappable(page: Page): Promise<void> {
 for (const path of PAGES) {
   test(`${path}: every control is big enough to tap @phone`, async ({ page }) => {
     await page.goto(path);
+    if (path === "/join") await expect(page.getByRole("dialog")).toBeVisible();
     await expectTappable(page);
   });
 }
@@ -96,6 +98,7 @@ for (const theme of ["light", "dark"] as const) {
         await expect(page.getByRole("dialog")).toBeVisible();
       } else {
         await page.goto(path);
+        if (path === "/join") await expect(page.getByRole("dialog")).toBeVisible();
       }
       await page.waitForLoadState("networkidle");
       const { violations } = await new AxeBuilder({ page })

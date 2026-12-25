@@ -46,10 +46,15 @@ export function freshEmail(label: string): string {
 
 export async function signUp(page: Page, email: string, name = "Ada"): Promise<void> {
   await page.goto("/join");
+  await fillSignUp(page, email, name);
+  await expect(page.getByRole("link", { name: "Your profile" })).toBeVisible();
+}
+
+/** Fill and send the sign-up form in the open popup. */
+export async function fillSignUp(page: Page, email: string, name = "Ada"): Promise<void> {
   await page.locator('input[name="displayName"]').fill(name);
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(READER_PASSWORD);
   await page.locator('input[name="confirmPassword"]').fill(READER_PASSWORD);
   await page.getByRole("button", { name: "Build my feed →" }).click();
-  await expect(page).toHaveURL("/");
 }

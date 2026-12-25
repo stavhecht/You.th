@@ -24,6 +24,7 @@ import { Link } from "react-router-dom";
 import { SUBJECTS, SUBJECT_LABELS } from "@/features/evidence/subject";
 import { fetchFacets, feedKeys } from "@/lib/api/feed";
 import { useReader } from "@/features/reader/auth";
+import { useLoginPopup } from "./LoginPopup";
 import {
   DRAWER,
   DRAWER_CLOSE,
@@ -48,6 +49,7 @@ export function CategoryDrawer({
 }) {
   const { subject, verdict, setSubject, clear } = useBrowseState();
   const { signedIn } = useReader();
+  const openLogin = useLoginPopup();
 
   const { data: facets } = useQuery({
     queryKey: feedKeys.facets,
@@ -162,9 +164,19 @@ export function CategoryDrawer({
           <Link to="/about" onClick={onClose} className={DRAWER_LINK}>
             About us
           </Link>
-          <Link to={signedIn ? "/you" : "/join"} onClick={onClose} className={DRAWER_LINK}>
-            {signedIn ? "Saved folders" : "Choose your feed"}
-          </Link>
+          {signedIn ? (
+            <Link to="/you" onClick={onClose} className={DRAWER_LINK}>
+              Saved folders
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={choose(() => openLogin("signup"))}
+              className={`${DRAWER_LINK} text-left`}
+            >
+              Choose your feed
+            </button>
+          )}
           <Link to="/contact" onClick={onClose} className={DRAWER_LINK_ACCENT}>
             Let us know
           </Link>

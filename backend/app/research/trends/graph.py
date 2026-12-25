@@ -29,8 +29,9 @@ load_config -> collect_sources -> normalize_items -> cluster_topics
 
 **Nothing here judges scientific evidence or calls PubMed, Europe PMC, the
 extraction model or the article pipeline** — ``test_trend_scope.py`` holds the
-imports to that. The one model call is triage, which reads what a phrase
-*means*, never whether a claim is true.
+imports to that. The model calls are triage, which reads what a phrase
+*means*, and the topic review (``research/review.py``, off until it measures
+better), which judges its wording; neither judges whether a claim is true.
 """
 
 from __future__ import annotations
@@ -60,6 +61,7 @@ from app.research.contracts import (
     WebResult,
 )
 from app.research.providers.base import ProviderUnavailable
+from app.research.review import StructuredModel, review_or_keep
 from app.research.runtime import Step, settle
 from app.research.scoring import select, web_signal
 from app.research.seeds import seeds_for
@@ -106,6 +108,8 @@ RESULT_TOPICS = 25
 ENRICH_RESULTS = {"google_news": 100, "news": 100, "web": 20, "youtube": 50}
 #: GDELT's volume series reaches back this far for the baseline.
 VOLUME_LOOKBACK_DAYS = 90
+#: Sub-signals a volume source measures, dropped for a topic it has nothing on.
+_SUB_SIGNALS_OF = {"wikipedia": frozenset({"pageviews", "pageview_level"})}
 _NEWS_LIKE = frozenset({SourceType.NEWS, SourceType.FEED})
 _KIND_VERB = {"article": "written about", "promoted": "promoted", "dismissed": "dismissed"}
 #: Nodes in this fragment, for the graph's recursion limit.
@@ -125,6 +129,8 @@ class TrendDeps:
     history: Callable[[datetime], Awaitable[list[PastTopic]]]
     #: Persistent topic identity and trend history. None: no history (dry run).
     topics: TopicStore | None = None
+    #: The second look at triage's topics (``research/review.py``). None: off.
+    review: StructuredModel | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
 
@@ -179,6 +185,9 @@ class TrendSearchNodes:
         self._calls: _Calls | None = None
         self._histories: dict[str, HistoryMetrics] = {}
         self._enrichment: dict[str, dict[str, metrics.SourceEnrichment]] = {}
+        #: Every RSS entry collected, older ones included, for ``metrics.feed_counts``.
+        #: Not on the state: it is checkpointed, and a resumed run reads None, not zero.
+        self._feed_items: list[SourceItem] = []
         self._started: datetime | None = None
 
     def steps(self) -> list[Step]:
@@ -209,6 +218,7 @@ class TrendSearchNodes:
         )
         self._histories = {}
         self._enrichment = {}
+        self._feed_items = []
         enabled = set(config.enabled_sources)
         for name in SOURCE_NAMES:
             if name in self._sources:
@@ -285,6 +295,8 @@ class TrendSearchNodes:
         for source in discovering:
             for batch in results[source.name]:
                 for item in batch.items:
+                    if item.source_name == metrics.FEED_SOURCE:
+                        self._feed_items.append(item)
                     if item.published_at is not None and item.published_at < state.window_start:
                         outside += 1
                         continue
@@ -397,8 +409,6 @@ class TrendSearchNodes:
                 failed = note.startswith("triage failed")
                 state.provider("triage").status = "failed" if failed else "partial"
                 state.provider("triage").detail = note
-        for candidate in [c for c in candidates if c.live][config.max_candidates :]:
-            candidate.discard("beyond the candidate cap")
         ignored = cluster.attribute(candidates, grouped.query_items)
         seed_keys = frozenset(normalize.query_key(seed) for seed, _ in seeds)
         for candidate in candidates:
@@ -412,6 +422,21 @@ class TrendSearchNodes:
                 candidate.discard(
                     f"too broad for one article: {candidate.subject!r} names a category"
                 )
+        live = [c for c in candidates if c.live]
+        if self._deps.review is not None and live:
+            before = len(live)
+            review_note = await review_or_keep(self._deps.review, live)
+            refused = before - sum(1 for c in live if c.live)
+            state.counts.update(review_refused=refused)
+            status = state.provider("review")
+            if review_note:
+                state.notes.append(review_note)
+                failed = review_note.startswith("topic review failed")
+                status.status = "failed" if failed else "partial"
+                status.detail = review_note
+        # After the filters, so a discarded topic never holds a slot a specific one needed.
+        for candidate in [c for c in candidates if c.live][config.max_candidates :]:
+            candidate.discard("beyond the candidate cap")
         self._attribute_mentions(state, candidates)
         self._rising(state, candidates)
         state.candidates = candidates
@@ -514,6 +539,17 @@ class TrendSearchNodes:
                     if not self._calls_for().available(source.name):
                         return
                     continue
+                if not series.values:
+                    # No article names the subject: its signals do not apply to this
+                    # topic, so it is neither zero nor marked down as a failure.
+                    self._enrichment[candidate.topic_id][source.name] = (
+                        metrics.SourceEnrichment(
+                            source=source.name,
+                            source_type=source.source_type,
+                            not_applicable=_SUB_SIGNALS_OF.get(source.name, frozenset()),
+                        )
+                    )
+                    continue
                 self._enrichment[candidate.topic_id][source.name] = metrics.SourceEnrichment(
                     source=source.name,
                     source_type=source.source_type,
@@ -577,11 +613,12 @@ class TrendSearchNodes:
             window_start=state.window_start,
             window_end=state.window_end,
             window_days=config.trend_window_days,
-            applicable=self._applicable(),
+            applicable=self._applicable() | self._feed_applicable(state),
             discovery_types=discovery_types,
             news_discovery_sources=news_discovery,
             duplicate_threshold=config.duplicate_threshold,
             generic_keys=frozenset(normalize.query_key(w) for w in phrases.GENERIC_WORDS),
+            feed_items=self._feed_items,
         )
         insufficient = repeats = 0
         for candidate in state.live():
@@ -1000,6 +1037,12 @@ class TrendSearchNodes:
                     trend.growth_percent = scoring.growth_percent(current, previous)
                 candidate.trend = trend
 
+    def _feed_applicable(self, state: ResearchState) -> set[str]:
+        """``news_counts`` when some feed reaches back far enough to compare two windows."""
+        assert state.window_start is not None
+        earliest = state.window_start - timedelta(days=state.config.trend_window_days)
+        return {"news_counts"} if metrics.feeds_reaching(self._feed_items, earliest) else set()
+
     def _applicable(self) -> set[str]:
         """Optional sub-signals this run has a source for."""
         names = set(self._sources)
@@ -1012,6 +1055,8 @@ class TrendSearchNodes:
             found.add("news_counts")
         if "youtube" in names:
             found |= {"video", "video_views"}
+        if "wikipedia" in names:
+            found |= _SUB_SIGNALS_OF["wikipedia"]
         if self._deps.embedder is not None:
             found.add("novelty")
         return found

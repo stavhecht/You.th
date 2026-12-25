@@ -14,10 +14,10 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 
 import { useReader } from "@/features/reader/auth";
 import { useSaved } from "@/features/reader/useSaved";
+import { useLoginPopup } from "@/features/shell/LoginPopup";
 import { useToast } from "@/features/shell/toast";
 import { fetchFolders, readerKeys } from "@/lib/api/reader";
 import {
@@ -39,7 +39,7 @@ export function ArticleActions({
   const { signedIn } = useReader();
   const { isSaved, folderOf, toggle, pending } = useSaved();
   const flash = useToast();
-  const navigate = useNavigate();
+  const openLogin = useLoginPopup();
 
   const { data: folders = [] } = useQuery({
     queryKey: readerKeys.folders,
@@ -105,7 +105,7 @@ export function ArticleActions({
       </button>
 
       {!signedIn ? (
-        <button onClick={() => navigate("/join")} className={SECONDARY_PILL}>
+        <button onClick={() => openLogin("signup")} className={SECONDARY_PILL}>
           Create an account
         </button>
       ) : null}

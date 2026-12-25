@@ -98,13 +98,11 @@
        this is 7.4:1 (5.7:1 on hover). */
     --ew-on-accent: #1a1817;
 
-    /* The inverted pair: an ink-filled control on paper, and the dark panel on
-       the sign-up page. Named for the relationship rather than for the colour,
-       so they flip with the theme instead of becoming a light-on-light bug. */
+    /* The inverted pair: an ink-filled control on paper. Named for the
+       relationship rather than for the colour, so they flip with the theme
+       instead of becoming a light-on-light bug. */
     --ew-invert-bg: #201e1d;
     --ew-invert-fg: #f4f1ec;
-    --ew-panel: #28241f;
-    --ew-panel-fg: #f4f1ec;
 
     /* ── Subject hues - the only chromatic axis ─────────────────────────────
        Colour says what kind of thing is being assessed, never how it scored.
@@ -218,8 +216,6 @@
 
     --ew-invert-bg: #f2efea;
     --ew-invert-fg: #191716;
-    --ew-panel: #2a2726;
-    --ew-panel-fg: #f2efea;
 
     --ew-cat-supplements: #f2775c;
     --ew-cat-fitness: #6fa8d6;

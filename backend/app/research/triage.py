@@ -1,10 +1,9 @@
-"""The research agent's one model call: what each rising query is about.
+"""The research agent's first model call: what each rising query is about.
 
 Deciding that "creatine before bed" and "taking creatine at night" ask the same
 thing, that "creatine" is the subject and "sleep" the outcome, and that
-"taylor swift workout" is not a health question, is semantic work — the one
-place in topic discovery where a model earns its cost (one call per run, on
-the already-clustered queries).
+"taylor swift workout" is not a health question, is semantic work that
+word rules cannot do (one call per batch of already-clustered queries).
 
 **The output is checked, never trusted.** Every id must be one we sent, each
 at most once; anything the model dropped falls back to the deterministic
@@ -166,15 +165,33 @@ class OllamaTriageClient:
         return TriageOutput(topics=topics)
 
     async def _ask(self, user: str) -> LLMResult[Any]:
-        return await structured_chat(
-            self._client,
+        return await self.structured(
             call="research triage",
-            model=self._model,
             system=TRIAGE_SYSTEM_PROMPT,
             user=user,
             output_format=TriageOutput,
-            num_ctx=TRIAGE_NUM_CTX,
             max_tokens=TRIAGE_MAX_TOKENS,
+        )
+
+    async def structured(
+        self,
+        *,
+        call: str,
+        system: str,
+        user: str,
+        output_format: type[BaseModel],
+        max_tokens: int,
+    ) -> LLMResult[Any]:
+        """One structured call on this model; the topic review shares it."""
+        return await structured_chat(
+            self._client,
+            call=call,
+            model=self._model,
+            system=system,
+            user=user,
+            output_format=output_format,
+            num_ctx=TRIAGE_NUM_CTX,
+            max_tokens=max_tokens,
         )
 
 
@@ -191,13 +208,21 @@ class LlamaCppTriageClient(OllamaTriageClient):
         super().__init__(None, chat.model)  # type: ignore[arg-type]
         self._chat = chat
 
-    async def _ask(self, user: str) -> LLMResult[Any]:
+    async def structured(
+        self,
+        *,
+        call: str,
+        system: str,
+        user: str,
+        output_format: type[BaseModel],
+        max_tokens: int,
+    ) -> LLMResult[Any]:
         return await self._chat.chat(
-            call="research triage",
-            system=TRIAGE_SYSTEM_PROMPT,
+            call=call,
+            system=system,
             user=user,
-            output_format=TriageOutput,
-            max_tokens=TRIAGE_MAX_TOKENS,
+            output_format=output_format,
+            max_tokens=max_tokens,
             temperature=0.0,
         )
 
@@ -214,15 +239,23 @@ class HostedTriageClient(OllamaTriageClient):
         super().__init__(None, model)  # type: ignore[arg-type]
         self._transport = transport
 
-    async def _ask(self, user: str) -> LLMResult[Any]:
+    async def structured(
+        self,
+        *,
+        call: str,
+        system: str,
+        user: str,
+        output_format: type[BaseModel],
+        max_tokens: int,
+    ) -> LLMResult[Any]:
         return await structured_call(
             self._transport,
-            call="research triage",
+            call=call,
             model=self._model,
-            max_tokens=TRIAGE_MAX_TOKENS,
-            system=TRIAGE_SYSTEM_PROMPT,
+            max_tokens=max_tokens,
+            system=system,
             user=user,
-            output_format=TriageOutput,
+            output_format=output_format,
         )
 
 

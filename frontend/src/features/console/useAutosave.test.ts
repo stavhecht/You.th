@@ -97,7 +97,7 @@ describe("useAutosave", () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
-  it("answers flush honestly: done with nothing pending, not done while a save runs", async () => {
+  it("answers flush honestly: done with nothing pending, and waits for a running save", async () => {
     let finish: () => void = () => {};
     const save = vi.fn<Save>(() => new Promise<void>((resolve) => (finish = resolve)));
     const { result } = setup(save);
@@ -113,16 +113,54 @@ describe("useAutosave", () => {
     act(() => {
       first = result.current.flush();
     });
-    let second = true;
+    let second: boolean | null = null;
     await act(async () => {
-      second = await result.current.flush();
+      void result.current.flush().then((answer) => (second = answer));
     });
-    expect(second).toBe(false); // the first save has not landed yet
+    expect(second).toBeNull(); // the first save has not landed yet
     await act(async () => {
       finish();
       await first;
     });
+    expect(second).toBe(true);
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends what was typed during a slow save once that save lands", async () => {
+    const landed: (() => void)[] = [];
+    const save = vi.fn<Save>(() => new Promise<void>((resolve) => landed.push(resolve)));
+    const { result } = setup(save);
+
+    act(() => result.current.schedule(doc("first")));
+    await act(async () => vi.advanceTimersByTimeAsync(800));
+    act(() => result.current.schedule(doc("first, last words")));
+    // The debounce runs out while the first save is still on its way.
+    await act(async () => vi.advanceTimersByTimeAsync(800));
+    expect(save).toHaveBeenCalledTimes(1);
+
+    await act(async () => landed[0]?.());
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith("article-1", doc("first, last words"), doc("first"));
+    expect(result.current.state).toBe("saving");
+
+    await act(async () => landed[1]?.());
+    expect(result.current.state).toBe("saved");
+  });
+
+  it("does not say saved while newer typing is waiting for its pause", async () => {
+    let finish: () => void = () => {};
+    const save = vi.fn<Save>(() => new Promise<void>((resolve) => (finish = resolve)));
+    const { result } = setup(save);
+
+    act(() => result.current.schedule(doc("first")));
+    await act(async () => vi.advanceTimersByTimeAsync(800));
+    act(() => result.current.schedule(doc("first, more")));
+    await act(async () => finish());
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toBe("saving");
+    await act(async () => vi.advanceTimersByTimeAsync(800));
+    expect(save).toHaveBeenCalledTimes(2);
   });
 
   it("a reloaded document replaces what was pending, so the old copy is never saved over it", async () => {

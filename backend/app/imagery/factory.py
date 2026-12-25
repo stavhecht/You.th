@@ -20,8 +20,16 @@ import logging
 from app.config import Settings
 from app.imagery.base import ImageClient
 from app.imagery.huggingface import HuggingFaceImageClient
+from app.research.factory import build_triage_client
+from app.research.review import StructuredModel
 
 logger = logging.getLogger(__name__)
+
+
+def build_scene_model(settings: Settings) -> StructuredModel | None:
+    """The model that writes the cover's scene: the same light model triage uses
+    (the local one, or ``LIGHT_MODEL`` on a hosted provider)."""
+    return build_triage_client(settings)
 
 
 def build_image_client(settings: Settings) -> ImageClient | None:

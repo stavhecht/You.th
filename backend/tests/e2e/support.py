@@ -19,6 +19,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from PIL import Image
 from sqlalchemy.engine import make_url
 
 from app.config import get_settings
@@ -34,6 +35,9 @@ from app.domain.contracts import (
     SynthesisOutput,
 )
 from app.domain.enums import SourceApi, StudyType, Verdict
+from app.imagery.base import ImageRequest, RenderedImage
+from app.imagery.encode import encode_webp
+from app.imagery.prompt import CoverScene
 from app.llm.base import LLMError, LLMResult, TokenUsage
 from app.pipeline.stages import Stage
 from app.pipeline.steps.appraise import AppraiseStage
@@ -182,6 +186,25 @@ class ScriptedWriter:
         )
 
 
+class FakeSceneWriter:
+    """Stands in for the light model that writes a cover's scene."""
+
+    async def structured(self, *, user: str, **_: Any) -> LLMResult[CoverScene]:
+        scene = "a heap of toasted pumpkin seeds spilling from a paper bag on a painted shelf"
+        return LLMResult(
+            output=CoverScene(scene=scene, colour="teal"), usage=USAGE, model="test/light"
+        )
+
+
+class FakePainter:
+    model_id = "test/painter"
+
+    async def render(self, request: ImageRequest) -> RenderedImage:
+        image = Image.new("RGB", (request.width, request.height), "teal")
+        data, width, height = encode_webp(image)
+        return RenderedImage(data, "image/webp", width, height, request.seed)
+
+
 class NoFullText:
     """Never consulted: the stage is built with ``max_papers=0`` (disabled)."""
 
@@ -192,6 +215,7 @@ def build_stages(
     provider: FakeProvider,
     writer: ScriptedWriter | None = None,
     extraction: FakeExtraction | None = None,
+    pictures: bool = False,
 ) -> list[Stage]:
     """``build_default_pipeline``, stage for stage, with the outside world faked."""
     settings = get_settings()
@@ -212,13 +236,13 @@ def build_stages(
         AppraiseStage(None),
         SynthesizeStage(writer or ScriptedWriter(), relevance_filter=False, reader_edit=True),
         IllustrateStage(
-            None,
+            FakePainter() if pictures else None,
+            FakeSceneWriter() if pictures else None,
             IllustrationConfig(
                 max_bytes=settings.media_max_bytes,
                 lead_size=(settings.image_lead_width, settings.image_lead_height),
                 cover_size=(settings.image_cover_width, settings.image_cover_height),
-                enabled=False,
-                cover_from_lead=True,
+                enabled=pictures,
             ),
             session,
         ),

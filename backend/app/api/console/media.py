@@ -23,6 +23,27 @@ logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_reviewer)], tags=["console"])
 
 
+async def read_image_upload(file: UploadFile, ceiling: int) -> bytes:
+    """The upload's bytes: 413 over ``ceiling``, 400 when empty."""
+    # Read one byte past the ceiling: enough to know it was exceeded without
+    # holding an oversized upload in memory. It does not stop one arriving:
+    # Starlette has already spooled the whole file to a temp file by now (its
+    # part limit covers form fields, not files). Acceptable while only signed-in
+    # reviewers reach this route; a public upload would need a body-size limit
+    # in front of the app.
+    data = await file.read(ceiling + 1)
+    if len(data) > ceiling:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Images must be under {ceiling // (1024 * 1024)} MB.",
+        )
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="The file was empty."
+        )
+    return data
+
+
 @router.post("/media", response_model=MediaUploadOut, status_code=status.HTTP_201_CREATED)
 async def upload_media(
     file: Annotated[UploadFile, File(description="A PNG, JPEG, GIF or WebP image")],
@@ -46,24 +67,7 @@ async def upload_media(
     413 when the file is over the ceiling, 415 when the bytes are not one of
     the four formats a browser can render without executing anything.
     """
-    ceiling = settings.media_max_bytes
-    # Read one byte past the ceiling: enough to know it was exceeded without
-    # holding an oversized upload in memory. It does not stop one arriving:
-    # Starlette has already spooled the whole file to a temp file by now (its
-    # part limit covers form fields, not files). Acceptable while only signed-in
-    # reviewers reach this route; a public upload would need a body-size limit
-    # in front of the app.
-    data = await file.read(ceiling + 1)
-    if len(data) > ceiling:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"Images must be under {ceiling // (1024 * 1024)} MB.",
-        )
-    if not data:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="The file was empty."
-        )
-
+    data = await read_image_upload(file, settings.media_max_bytes)
     try:
         # The bytes go to `media_objects`, not to disk. No commit here: the
         # request-scoped session commits on a clean return, as it does for

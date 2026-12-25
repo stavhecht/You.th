@@ -12,6 +12,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+#: Retries after a failed call, for the scene and for each render alike. After
+#: that the draft has no picture and the desk asks the reviewer to add one.
+MAX_RETRIES = 3
+
+
+def retry_delay(attempt: int) -> float:
+    """Seconds before the retry that follows ``attempt`` (0-based): 2, 4, 6."""
+    return 2.0 * (attempt + 1)
+
 
 @dataclass(frozen=True, slots=True)
 class ImageRequest:
@@ -19,14 +28,13 @@ class ImageRequest:
 
     ``seed`` is required rather than optional so a caller must decide: the
     pipeline derives it from the run id, and the console's regenerate action
-    rolls a fresh one. Note that honouring it is the *provider's* choice and
-    the current one does not — see ``services/illustration.py::seed_for_run``.
+    rolls a fresh one. Honouring it is the provider's choice, see
+    ``services/illustration.py::seed_for_run``.
     It is still recorded on the article, so "which seed produced this" stays
     answerable if the provider ever changes.
     """
 
     prompt: str
-    negative_prompt: str
     width: int
     height: int
     seed: int
@@ -75,7 +83,7 @@ class ImageError(RuntimeError):
 
     Never fatal to a pipeline run. ``IllustrateStage`` catches this, records the
     cause in metrics and hands back the context untouched — an article with no
-    picture is publishable and the feed already draws a typographic tile for it.
+    picture is publishable and the desk asks the reviewer to add one.
     Contrast ``retrieval/throttle.py``, where a failed search *must* fail the
     stage: lost recall is invisible and reads as a correct, cautious answer,
     whereas a missing picture is visible to the reviewer on the next screen.

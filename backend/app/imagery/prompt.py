@@ -1,948 +1,413 @@
-"""What the picture is allowed to be. Composed here, never by a model.
+"""What the picture is of. A light model picks the scene; code decides if it may be drawn.
 
-**A generated picture must not become a claim.** This product exists to avoid
-asserting more than the evidence supports, and an image is the one register a
-reader does not read critically. A photograph of someone visibly healthier
-beside a supplement asserts efficacy that no citation backs; a clinical or
-laboratory setting borrows authority the article has not earned; a
-before-and-after pair states a result outright. None of those need a caption to
-be read as an argument.
+Until 2026-12-25 the prompt was assembled from fixed vocabularies, and the feed was
+one photograph: 7 of the 10 pictures were pills, powder or a jar, because every
+product type had four scenes and nothing knew what the other articles already used.
+Now a model proposes the scene, and:
 
-So the prompt is assembled here from fixed parts, and the exclusions are
-hard-coded. Three consequences, all deliberate:
+* **It never sees the headline or the verdict**, only the product, the topic and
+  the scenes already in the feed. A picture cannot argue a conclusion it was not told.
+* **``refusal`` checks every scene in code** for text, brands and jewellery, the only
+  banned content (the owner's decision, 2026-12-25), and for being too close to a scene
+  the feed already has. A refused scene goes back with the reason. The one text allowed
+  is a package's label, and it says the type of product.
+* **A reviewer approves every picture** with the article. Nothing in code stops a
+  scene that suggests a health result, so that is theirs to catch.
 
-* **No second model call writes it.** Asking an LLM for a nice image prompt
-  reintroduces exactly the ungrounded generation the pipeline is built to
-  prevent, one layer down and unvalidated, and adds a failure mode and a cost
-  to a decorative feature.
-* **The verdict never reaches the prompt**, and neither does the headline —
-  which is where the verdict usually is, in twelve words or fewer. An
-  illustration that "looks positive" for a `supported` article and bleak for a
-  `weak` one is a scoreboard drawn in pictures, and it would be drawn *before*
-  a human had approved the verdict. ``headline`` is a parameter here, and is
-  used for the alt text only.
-* **The subject noun is scrubbed**, because ``product`` is free text an
-  extraction model produced from an arbitrary blurb. It is pinned to a short
-  plain noun phrase so it cannot carry style directions, a second sentence, or
-  an instruction of its own into the render.
-
-## Two paths: objects, and one person doing something
-
-A person may appear, and only under a rule narrow enough to keep the paragraph
-above true. **The distinction is depicting the subject versus depicting a
-result.** A protocol *is* an activity — someone on a mat mid-stretch, a forearm
-mid-lift — so photographing the activity is photographing what the article is
-about, and asserts nothing beyond "this is the thing we looked at". A person
-beside a supplement jar, a bowl of food or a tube of cream is the other case
-entirely: nothing in the frame is doing anything, so the only thing the person
-can be there to communicate is an outcome. That is the efficacy claim, and it
-stays refused.
-
-So people are gated on the motif, not offered globally — ``_PEOPLE_MOTIFS``
-holds the subjects that are activities, and every other subject renders a still
-life exactly as before. Two further guards, both because the cost of being
-wrong here is much higher than the cost of a plain still life:
-
-* **Only a confident activity signal opens the gate** — a motif matched
-  against ``product`` itself. (A reviewer's ``subject`` used to open it too,
-  when subjects were kinds of object; they are now editorial categories and
-  none maps to ``PROTOCOL`` — see ``_SUBJECT_MOTIFS``.) A motif inferred
-  from the *topic* does not, because topics name outcomes ("magnesium for
-  sleep") and ``sleep`` is a protocol word. Uncertainty falls back to objects.
-* **The activity is in progress, never posed**, and ``EXCLUSIONS_WITH_PEOPLE``
-  says so at length. A body displayed rather than used — a physique, a
-  transformation, eye contact with the camera — is an advertisement, which is
-  the claim wearing a different coat.
-
-## Why the prompt varies, and how
-
-The first version of this module locked *everything* — one motif, one camera
-angle, one arrangement — leaving the subject noun as the only variable. Three
-words of eighty. Measured on real renders, that produced a feed where every
-article was white pills on warm beige: the prompt described a space so narrow
-that different sampler noise still landed in the same picture.
-
-The fix is not more randomness at the sampler. It cannot be, and that was
-measured too: the provider ignores ``seed`` entirely (see
-``services/illustration.py::seed_for_run``), so those identical-looking renders
-*already* came from different noise. Variety has to come from the prompt.
-
-So the prompt is assembled from five varying axes, selected by a seed we
-control rather than one we hope the provider honours: framing, arrangement,
-light, surface, and **the motif itself**. Each path supplies its own set — a
-still life is *scattered across a surface*, a person is *mid-stretch on a mat*,
-and the two vocabularies do not survive being swapped — but the axis count and
-the option counts are identical, so both paths give the same 5,184 combinations
-from the same seed.
-
-The motif axis was added last and is the one that mattered most. With one motif
-per subject, every article the hint table called a ``SUPPLEMENT`` — which is
-most of a wellness feed — rendered the same jar of capsules, and the four
-composition axes could only re-photograph it: five hundred angles on one still
-life still read as one picture. It is also the *slowest* digit, so neighbouring
-seeds move the camera while distant ones change what is in the frame; an
-article's seed is meant to be a stable composition, not a reroll.
-
-Two of those axes carry the tonal range, because the palette cannot. ``_LIGHTS``
-reaches from soft overcast to hard sunlight to near-dark, and ``_SURFACES`` runs
-from pale paper to dark oiled wood — value, never hue. That is the only kind of
-contrast available once the palette is locked, and locking the palette is the
-next paragraph.
-
-The one fixed axis is ``TREATMENT``: palette and register, and nothing else.
-That split is the whole design: **treatment locked, composition free.** Locking
-the treatment is what makes a feed read as one publication; locking the
-composition as well is what made it read as one photograph. It is also what
-keeps the people path from drifting into stock fitness photography — the same
-muted, matte, understated register applies to it unchanged.
-
-One technical caveat worth stating plainly, because it looks like a bug
-otherwise: **``negative_prompt`` is close to a no-op on FLUX.1-schnell.** The
-checkpoint is guidance-distilled and runs at ``guidance_scale=0.0``, and a
-CFG-style negative prompt has nothing to act on at that guidance. It is sent
-anyway — it costs nothing, providers accept it, and it applies immediately if
-the model or the guidance setting ever changes — but it is *not* what keeps
-people out of these images. The positive prompt is. That is why the exclusions
-below are written into ``EXCLUSIONS`` as plain language in the prompt itself,
-and why the object motifs are specified concretely enough that a person has
-nowhere to appear. Do not "simplify" by moving the exclusions into the negative
-prompt.
+The camera angle, the light and the closing exclusions are added here, not by the
+model: asked for them it wrote ninety words and the same soft light every time.
 """
 
 from __future__ import annotations
 
-import operator
+import asyncio
+import logging
 import re
-from enum import StrEnum
-from itertools import accumulate
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
-from app.domain.enums import Subject
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.imagery.base import MAX_RETRIES, ImageError, retry_delay
+from app.llm.base import LLMError, TokenUsage
+from app.research.review import StructuredModel
 
-class Motif(StrEnum):
-    """Which kind of object the picture photographs.
+logger = logging.getLogger(__name__)
 
-    This used to be ``Subject`` itself, back when a subject named a kind of
-    thing. Subjects are now editorial categories ("Sleep and recovery",
-    "Lifestyle") that say nothing about what is in the frame — a sleep article
-    may be about melatonin or about a bedtime routine — so the picture keeps
-    its own small vocabulary. Never stored, never shown to a reader.
-    """
+SCENE_MAX_TOKENS = 2_000
 
-    SUPPLEMENT = "supplement"
-    DEVICE = "device"
-    PROTOCOL = "protocol"
-    FOOD = "food"
-    TOPICAL = "topical"
+#: Share of a new scene's words that one earlier scene may already have. Set on the
+#: 2026-12-25 trial: two bowls on "a wooden table beside a folded linen napkin"
+#: (0.6) read as one picture, a bowl and a jar of the same root (0.56) did not. Of
+#: the new scene's, not the shorter's: a reviewer's "almonds" is one word, and
+#: every scene with almonds in it would share all of that.
+MAX_SHARED_WORDS = 0.6
 
+ANGLES = (
+    "Close-up, shallow depth of field",
+    "Seen from directly overhead",
+    "Wide shot with open space around the subject",
+    "Low angle near the surface",
+    "Eye level, straight on",
+    "Three-quarter view from slightly above",
+)
+LIGHTS = (
+    "bright morning sunlight with crisp shadows",
+    "soft overcast light",
+    "warm late-afternoon light",
+    "dim light from one window",
+    "clear midday light",
+)
 
-#: The reviewer categories that settle which objects to photograph.
-#:
-#: **Only these two.** Every other category is an area that spans motifs —
-#: "Fitness" covers a protein powder and a training plan — so it is left to
-#: ``infer_motif_subject`` over ``product``. In particular no category maps to
-#: ``PROTOCOL``: that would let a category, which names an area rather than an
-#: activity, open the people path. Before categories, a reviewer's
-#: ``Subject.PROTOCOL`` did open it; now only ``product`` can.
-_SUBJECT_MOTIFS: dict[Subject, Motif] = {
-    Subject.SUPPLEMENTS: Motif.SUPPLEMENT,
-    Subject.NUTRITION: Motif.FOOD,
+#: Carried in the positive prompt: the distilled checkpoints this runs on ignore
+#: a negative one.
+#: Never add jewellery here: naming it puts it in the picture ("No jewellery" drew
+#: rings on two of three hands and a bracelet by a bed, 2026-12-25).
+EXCLUSIONS = "Unbranded objects. No text, lettering, labels or logos"
+PLAIN_PACKAGING = "Plain minimal packaging"
+#: For a package with nothing written on it. EXCLUSIONS left 0 of 6 packages blank
+#: and this 4 of 6 (2026-12-25).
+BLANK_PACKAGING = "Smooth blank packaging in one solid colour"
+
+#: Foods a nutrient is known for. Asked without this, the model illustrated
+#: vitamin D with almonds and oranges, which contain none.
+_FOOD_SOURCES: dict[str, str] = {
+    "vitamin a": "carrots, sweet potatoes",
+    "vitamin b12": "clams, eggs, milk",
+    "vitamin c": "oranges, kiwis, red peppers",
+    "vitamin d": "salmon, sardines, egg yolks",
+    "vitamin e": "sunflower seeds, almonds",
+    "vitamin k": "kale, spinach",
+    "calcium": "milk, yoghurt, kale",
+    "iron": "lentils, spinach, red meat",
+    "magnesium": "pumpkin seeds, almonds, spinach",
+    "zinc": "oysters, pumpkin seeds, beef",
+    "selenium": "Brazil nuts",
+    "potassium": "bananas, potatoes, beans",
+    "iodine": "seaweed, cod",
+    "folate": "lentils, asparagus, spinach",
+    "omega": "mackerel, walnuts, flaxseed",
+    "creatine": "raw beef, herring",
+    "protein": "eggs, chickpeas, fish",
+    "fiber": "oats, beans, pears",
+    "fibre": "oats, beans, pears",
+    "oligosaccharide": "onions, garlic, chicory root",
+    "prebiotic": "onions, garlic, chicory root",
+    "probiotic": "kefir, sauerkraut, kimchi",
+    "antioxidant": "blueberries, blackberries",
+    "curcumin": "fresh turmeric root",
+    "caffeine": "coffee beans, tea leaves",
+    "melatonin": "tart cherries, pistachios",
 }
 
-#: What the picture shows, per motif — **objects only**, no arrangement.
-#:
-#: Arrangement moved out to ``_ARRANGEMENTS`` so it can vary; a motif that also
-#: fixed the layout was half the reason every render looked alike.
-#:
-#: Concrete and object-named on purpose: a motif that names its objects leaves
-#: no room for the model to populate the frame with a person, which is a
-#: stronger guarantee than asking for one to be absent. Everything is unbranded
-#: and unlabelled — a generated label is either an invented brand or a real one
-#: we have no right to depict, and a readable word on a wellness image reads as
-#: a product endorsement.
-#:
-#: **Each subject holds ``_MOTIF_RADIX`` variants, and the seed picks one.**
-#: This was one string per subject until it was measured against a real feed,
-#: and that was the dominant source of sameness — ``SUPPLEMENT`` catches most
-#: of the vocabulary a wellness feed uses, so almost every article rendered the
-#: literal phrase "loose capsules, a small heap of pale powder and a plain
-#: unlabelled glass jar". The four composition axes could not compensate: they
-#: re-photograph one still life from five hundred angles, and five hundred
-#: photographs of the same jar still read as one picture. Changing *what is in
-#: the frame* is the only axis with that much amplitude.
-_MOTIFS: dict[Motif, tuple[str, ...]] = {
-    Motif.SUPPLEMENT: (
-        "loose capsules, a small heap of pale powder and a plain unlabelled "
-        "glass jar",
-        "a few loose tablets resting beside a plain glass of water",
-        "a measuring scoop tipped over, powder spilling into a low pile",
-        "dried herb and seed pods in a stone mortar with a wooden pestle",
-    ),
-    Motif.DEVICE: (
-        "a small matte unbranded consumer device and its coiled cable",
-        "an unbranded wearable band lying open beside its charging puck",
-        "a plain matte panel propped against a wall beside its power brick, "
-        "switched off",
-        "a simple unlabelled device turned over, its strap coiled loosely",
-    ),
-    Motif.PROTOCOL: (
-        "a folded towel, a glass of water and a simple timer",
-        "a rolled exercise mat stood on end beside a filled water bottle",
-        "plain unbranded trainers set down beside a folded towel",
-        "a small kettlebell and a coiled resistance band left on the floor",
-    ),
-    Motif.FOOD: (
-        "whole raw ingredients and a shallow ceramic bowl",
-        "cut sections of the raw ingredient on a plain wooden board",
-        "a simple glass of the prepared drink beside its raw ingredients",
-        "loose dried leaves and a plain unglazed cup",
-    ),
-    Motif.TOPICAL: (
-        "a plain unlabelled tube and a small smear of pale cream",
-        "an unlabelled glass dropper bottle laid on its side beside its pipette",
-        "a small open jar of balm with a clean spatula across the rim",
-        "a folded cotton cloth and a plain unlabelled pump bottle",
-    ),
-}
+#: Text and brands: an image model garbles the first and must not invent the second.
+#: No list can hold every brand name, so the writer is also told to leave them out.
+#: A ring or bracelet counts as jewellery unless ``_NOT_JEWELLERY`` says otherwise.
+_BANNED = re.compile(
+    r"\b(logo|brand(?:s|ed)?\b|text\b|lettering|slogan|signs?\b|signage|menus?\b"
+    r"|posters?\b|billboard|magazine|newspaper"
+    r"|jewel\w*|rings?\b|necklace|bracelet|earring|pendant|bangle|brooch|wedding)",
+    re.IGNORECASE,
+)
+#: A gadget, sports equipment, food or a plain material, up to two words before it
+#: ("a wooden nightstand with a ring" is not a wooden ring), none of them a jewel's:
+#: "a plastic wedding ring", "a smart gold ring".
+_NOT_JEWELLERY = re.compile(
+    r"\b(?:smart|plastic|rubber|silicone|foam|wooden|gym|gymnastics?|exercise|pilates|boxing"
+    r"|teething|onion|pineapple|apple)(?:\s+(?!(?:with|beside|and|near|by|on|under|an?|the"
+    r"|gold\w*|silver|platinum|diamonds?|wedding|engagement)\b)[\w-]+){0,2}\s+(?:rings?|bracelets?)\b",
+    re.IGNORECASE,
+)
+#: FLUX drew "a smart ring" as a metal ring or a signet ring in 2 of 3 renders, and
+#: "a matte black plastic smart ring" as the gadget in 3 of 3 (2026-12-25). Group 1 is
+#: the colour somebody asked for, which stands; a material does not.
+_SMART_RING = re.compile(
+    r"\b((?:white|black|gr[ae]y|silver|gold|blue|green|red|pink|purple|yellow|orange|brown"
+    r"|beige|cream)\s+)?(?:(?:matte|plastic|titanium|metal|metallic|steel|ceramic)\s+)*"
+    r"(smart (?:rings?|bracelets?))\b",
+    re.IGNORECASE,
+)
+#: Packaging an image model writes on unless told what to write, or that it is blank.
+_PACKAGE = re.compile(
+    r"\b(tubes?|bottles?|pouch(?:es)?|packets?|sachets?|cartons?|canisters?|packag\w+)\b",
+    re.IGNORECASE,
+)
+#: Short, because long words come out misspelled: HYALURONIC ACID SERUM drew "SERUD".
+_LABEL = re.compile(r"[A-Za-z][A-Za-z -]{1,13}")
+#: "Without labels", "no visible label", "an empty white label": nothing is written.
+_BLANK_LABEL = re.compile(
+    r"\b(?:(?:no|without)(?:\s+[\w-]+){0,2}|(?:blank|empty|plain)(?:\s+[\w-]+)?)\s+labels?\b"
+    r"|\blabel-free\b",
+    re.IGNORECASE,
+)
+_QUOTED = re.compile(r"""["\u201c][^"\u201d]+["\u201d]|(?<!\w)'[^']+'(?!\w)""")
 
-#: The subjects a person may appear in, and what that person is there to do.
-#:
-#: **Only the ones that are activities.** See the module docstring: a protocol
-#: is a thing someone does, so a body mid-movement depicts the subject. Every
-#: other motif is a thing someone *takes*, where a body in frame can only be
-#: read as the result of taking it. Adding a key here is therefore a content
-#: decision about claims, not a styling choice — ``Motif.DEVICE`` is the one
-#: with a real argument on both sides (a hand holding a massager is use; a
-#: person glowing beside a red-light panel is efficacy) and is deliberately
-#: left out until someone wants to make it.
-#:
-#: The objects from ``_MOTIFS`` are kept alongside the person on purpose. They
-#: anchor the frame to the same props the still-life path uses, which is most
-#: of why these renders stay in the same magazine as the others.
-_PEOPLE_MOTIFS: dict[Motif, tuple[str, ...]] = {
-    Motif.PROTOCOL: (
-        "one ordinary person in plain unbranded everyday clothing, in the "
-        "middle of the activity, with a folded towel and a glass of water "
-        "nearby",
-        "one ordinary person in plain unbranded everyday clothing working "
-        "through the movement, a rolled mat and a water bottle set down "
-        "beside them",
-        "one ordinary person in loose plain clothes partway through the "
-        "activity, plain unbranded trainers and a folded towel nearby",
-        "one ordinary person in plain unbranded clothing pausing mid-effort, "
-        "a simple timer and a glass of water within reach",
-    ),
-}
+#: What to show once a subject already has a cover, in turn. Told only "something
+#: different", the local model repeated one bowl of dried root: 3 of 4 further
+#: ashwagandha topics were refused four times and got no picture.
+_VIEWS = (
+    "the place and moment the topic is about, such as a bedside, a kitchen or a park, "
+    "with the subject as one small detail",
+    "where it comes from: growing in a field or garden, on a market stall, or on the "
+    "workbench where it is made",
+    "it being prepared or kept: poured, stirred, cooked, packed in a bag or put on a shelf",
+    "several of it laid out in a neat pattern, with one ordinary object of another colour",
+)
 
-#: Words that suggest a motif, checked against product, then topic+ingredients.
-#:
-#: **This is not a classification and must never become one.** It picks which
-#: objects get photographed, is never shown to a reader, never coloured,
-#: never written to ``articles.subject``. That column stays reviewer-set for
-#: the reason CLAUDE.md gives — a guessed subject puts a confident colour on an
-#: unchecked classification — and the difference is what it costs to be wrong:
-#: a wrong subject is a false statement on the page, a wrong motif is a
-#: slightly odd still life.
-#:
-#: **Precedence is by field first, then by position here** — and the field half
-#: is the one that matters, because within-list order cannot fix what a joined
-#: haystack breaks. This table was searched subject-by-subject over product,
-#: topic and ingredients concatenated, so a low-precision hint in an early list
-#: beat a high-precision hint in a late one. ``SUPPLEMENT`` is last and
-#: ``PROTOCOL`` holds ``sleep``, ``exercise``, ``training`` and ``therapy`` —
-#: which is how articles name their *outcome*. Measured on realistic inputs,
-#: "Magnesium glycinate" / "magnesium for sleep quality", "Melatonin" /
-#: "melatonin for sleep", "Ashwagandha KSM-66" / "ashwagandha for stress and
-#: sleep" and "Whey protein" / "protein for muscle after exercise" all resolved
-#: to ``PROTOCOL`` and drew a towel and a timer. Since topics routinely name an
-#: outcome, that was the common path for supplements, not an edge case.
-#: ``infer_motif_subject`` now takes its arguments in trust order and stops at
-#: the first field that matches anything.
-#:
-#: Matched on word starts, so "creatine" hits `supplement` without "cream"
-#: hitting `topical` too.
-_MOTIF_HINTS: tuple[tuple[Motif, tuple[str, ...]], ...] = (
-    (
-        Motif.TOPICAL,
-        ("cream", "serum", "gel", "balm", "lotion", "ointment", "patch",
-         "sunscreen", "moisturis", "topical", "salve"),
-    ),
-    (
-        Motif.DEVICE,
-        ("device", "panel", "lamp", "mask", "tracker", "monitor", "wearable",
-         "ring", "band", "roller", "massager", "machine", "sauna", "mat",
-         "headset", "torch", "led"),
-    ),
-    (
-        Motif.PROTOCOL,
-        ("yoga", "pilates", "plunge", "fasting", "fast", "breathwork",
-         "meditation", "sleep", "exercise", "training", "workout", "walking",
-         "running", "stretch", "massage", "bathing", "shower", "journaling",
-         "grounding", "hiit", "cardio", "therapy"),
-    ),
-    (
-        Motif.FOOD,
-        ("juice", "tea", "coffee", "oil", "honey", "vinegar", "milk", "kefir",
-         "yoghurt", "yogurt", "diet", "fruit", "berry", "nut", "seed", "cocoa",
-         "chocolate", "egg", "fish", "broth", "kombucha", "water", "meat"),
-    ),
-    (
-        Motif.SUPPLEMENT,
-        ("capsule", "tablet", "powder", "vitamin", "mineral", "extract",
-         "supplement", "creatine", "magnesium", "collagen", "protein",
-         "omega", "probiotic", "ashwagandha", "melatonin", "zinc", "iron",
-         "curcumin", "caffeine", "nootropic", "amino"),
-    ),
+_PREFIX = "Editorial photograph of "
+#: Reads a scene back out of a stored prompt, the writer's or a reviewer's own
+#: (which has no colour). Prompts from before 2026-12-25 do not match, and are
+#: simply not compared against.
+_STORED = re.compile(
+    rf"^{_PREFIX}(?P<scene>[^.]+)\. "
+    rf"(?:(?P<colour>[^.]+) background\.|{re.escape(EXCLUSIONS)}"
+    rf"|{PLAIN_PACKAGING}|{BLANK_PACKAGING})"
+)
+_FILLER = frozenset(
+    {"with", "beside", "small", "from", "folded", "over", "onto", "next", "into"}
 )
 
 
-#: The fallback scene when no motif matched, as ``_MOTIF_RADIX`` templates on
-#: the subject noun. Kept the same length as every ``_MOTIFS`` entry so the
-#: motif digit means the same thing on every path — see the import-time guard.
-_DEFAULT_MOTIFS: tuple[str, ...] = (
-    "plain, unbranded objects associated with {noun}",
-    "a few plain everyday objects that go with {noun}, nothing branded",
-    "the ordinary unbranded things {noun} is used with",
-    "a small group of plain unlabelled objects belonging to {noun}",
-)
+class CoverScene(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"description": "The scene for one article's cover photo."}
+    )
 
-#: The same, for a product that scrubbed away to nothing and a topic that did
-#: too. There is no noun to defer to, so these name no objects — which is the
-#: failure mode described below, accepted only because nothing else is left.
-_DEFAULT_MOTIFS_UNNAMED: tuple[str, ...] = (
-    "a few plain, unbranded everyday objects",
-    "a small group of plain unlabelled household objects",
-    "two or three ordinary unbranded objects, nothing remarkable",
-    "four or five plain everyday objects, all unlabelled",
-)
-
-
-#: Scenes for what an article is *about* when its product names no motif:
-#: hint words (matched on word starts, like ``_MOTIF_HINTS``) to
-#: ``_MOTIF_RADIX`` object-only variants.
-#:
-#: Measured 2026-10-23 on six trend articles: a product like "Back pain", "Gut
-#: health" or "Living longer and cancer survivorship care" fell through to the
-#: default motif, and FLUX drew "objects associated with back pain" as a cluster
-#: of pharmacy bottles with garbled labels, and the other two as abstract beige
-#: shapes. These name everyday objects that belong to the area of the body or
-#: of life the article is about, never a remedy, a result or a measurement:
-#: the hints are matched against the claims, but only these strings, never the
-#: claim, reach the prompt. **Not a classification**, for the reason
-#: ``_MOTIF_HINTS`` gives.
-_OUTCOME_SCENES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
-    (
-        ("gut", "digest", "microbio", "bowel", "stomach", "bloat", "ibs"),
-        (
-            "a jar of fermenting vegetables beside a bowl of plain yoghurt",
-            "a loaf of dark seeded bread, a cut onion and a bunch of leeks",
-            "a bowl of oats with sliced banana and a spoon",
-            "a stoneware crock, a wooden spoon and a few cloves of garlic",
-        ),
-    ),
-    (
-        ("back", "spine", "spinal", "posture", "lumbar", "neck"),
-        (
-            "a plain wooden chair beside a rolled exercise mat",
-            "a firm cushion on a low bench beside a folded blanket",
-            "a foam roller and a folded towel on the floor",
-            "a canvas backpack set down beside a pair of walking shoes",
-        ),
-    ),
-    (
-        ("heart", "cardio", "blood pressure", "cholesterol", "vascular", "artery"),
-        (
-            "a bowl of walnuts beside a pair of running shoes",
-            "a few oats, a scatter of berries and a glass of water",
-            "a cycling helmet resting beside a water bottle",
-            "a small dish of olive oil beside a cut tomato and an olive sprig",
-        ),
-    ),
-    (
-        ("brain", "cognit", "memory", "mood", "depress", "anxi", "stress", "mental"),
-        (
-            "an open notebook, a pencil and a cup of tea by a window",
-            "a half-finished jigsaw puzzle beside a mug",
-            "a stack of books, a reading lamp and a folded blanket",
-            "a houseplant on a windowsill beside a closed book",
-        ),
-    ),
-    (
-        ("sleep", "insomnia", "circadian", "nap"),
-        (
-            "a turned-down bed with a plain linen pillow",
-            "a bedside table with a glass of water and a closed book",
-            "drawn curtains and a folded quilt at the foot of a bed",
-            "a pair of slippers beside a neatly made bed",
-        ),
-    ),
-    (
-        ("skin", "wrinkle", "acne", "complexion", "hair"),
-        (
-            "a folded cotton towel and a bar of plain soap",
-            "a ceramic basin of water and a folded washcloth",
-            "a small round mirror leaning beside a folded cloth",
-            "aloe leaves cut open on a small plate",
-        ),
-    ),
-    (
-        ("joint", "knee", "arthritis", "bone", "mobility", "flexib"),
-        (
-            "a pair of walking shoes beside a rolled mat",
-            "a swimming cap and goggles on a folded towel",
-            "a bicycle leaning against a plain wall",
-            "a coiled resistance band beside a folded towel",
-        ),
-    ),
-    (
-        ("longevity", "living longer", "lifespan", "aging", "ageing", "surviv", "older"),
-        (
-            "reading glasses on an open newspaper beside a cup of tea",
-            "a garden trowel beside a tray of seedlings",
-            "a bowl of fresh vegetables just picked from a garden",
-            "a well-worn pair of walking boots by a door",
-        ),
-    ),
-    (
-        ("weight", "obes", "metabol", "diabet", "blood sugar", "glucose", "insulin"),
-        (
-            "a plate of vegetables beside a small portion of grains",
-            "a glass of water beside a bowl of salad",
-            "a pair of trainers beside a water bottle",
-            "a lunchbox packed with vegetables and grains",
-        ),
-    ),
-    (
-        ("immun", "common cold", "flu", "infection"),
-        (
-            "a mug of hot tea with lemon and honey",
-            "a bowl of citrus fruit on a table",
-            "a folded wool scarf beside a mug",
-            "a pot of soup with a ladle resting across it",
-        ),
-    ),
-)
+    scene: str = Field(
+        min_length=50,
+        max_length=170,
+        description="One phrase of 12 to 25 words: the main object described by its look, "
+        "then where it sits and one supporting object.",
+    )
+    colour: str = Field(
+        min_length=3, max_length=30, description="The dominant background colour, 1 to 3 words."
+    )
+    label: str = Field(
+        default="",
+        max_length=24,
+        description="Optional. What a tube, bottle, pouch or other package in the scene says: "
+        "the type of product, in 1 or 2 short everyday words: sunscreen, not zinc oxide "
+        "sunscreen. Never a brand. Empty for a package with nothing written on it.",
+    )
 
 
-def outcome_scene(*texts: str) -> tuple[str, ...] | None:
-    """The first ``_OUTCOME_SCENES`` entry any of ``texts`` names, in trust order."""
-    for text in texts:
-        haystack = text.lower()
-        for hints, scenes in _OUTCOME_SCENES:
-            if any(re.search(rf"\b{re.escape(hint)}", haystack) for hint in hints):
-                return scenes
-    return None
+@dataclass(frozen=True, slots=True)
+class CoverPrompt:
+    """What the image model is sent, and what a screen reader hears."""
+
+    text: str
+    alt: str
 
 
-def _default_motif(noun: str, variant: int) -> str:
-    """When nothing matched, let the subject noun choose the objects.
+SCENE_SYSTEM_PROMPT = """\
+You choose what the cover photo of a wellness article shows. A photographer picks the \
+angle and light; you pick only the scene and the background colour. Be short and \
+concrete, and do not mention light, time or camera.
 
-    The old default named no objects at all — "plain unlabelled objects" — and
-    a model given that plus a supplement noun draws pills, every time, for
-    every article. Deferring to the noun is what lets a hot-yoga article get a
-    mat and a towel instead.
+Accuracy comes first. Show the real thing the article is about, so a reader who sees \
+only the photo could guess the topic:
+- a plant, food or product: that thing itself, or a dish or place where people meet it
+- a nutrient: a food it is known for, never the nutrient's own name (an image model \
+draws the word literally)
+- a practice or exercise: the equipment in use, or its everyday place
+- sleep, stress or another state: the place it belongs to, such as a bedroom or a park bench
+
+Never put text, lettering, logos or brands in the scene. If the subject is a brand or a \
+named product, show a plain unbranded one and leave its name out. A tube, bottle or \
+pouch may be blank: leave "label" empty. If it does have a label, put the type of product \
+in "label", not in the scene.
+
+Never put jewellery in the scene. A ring is fine only as a gadget or as equipment, and \
+you must say which: "a smart ring", "wooden gymnastic rings". Never call it just a ring.
+
+Variety: you are given the covers already in the feed. Use a different main object, \
+setting, supporting object and colour from every one of them, even when the topic is \
+the same.
+
+Examples of a scene:
+- matcha: "a whisked bowl of bright green matcha with froth, on a slate tray beside a \
+bamboo whisk"
+- magnesium: "a heap of toasted pumpkin seeds spilling from a paper bag across a \
+painted shelf"
+- cold plunge: "a round wooden tub filled with water and floating ice, on a deck beside \
+a coiled hose"
+- hydration: "a tall glass of water with a slice of cucumber, on a tiled ledge beside a \
+full carafe\""""
+
+
+def _words(scene: str) -> set[str]:
+    """Singular, so "egg yolks" and "an egg yolk" are the same thing."""
+    return {w.rstrip("s") for w in set(re.findall(r"[a-z]{4,}", scene.lower())) - _FILLER}
+
+
+def banned_word(scene: str) -> str | None:
+    """The word that puts text, a brand or jewellery in the scene, or None."""
+    found = _BANNED.search(_NOT_JEWELLERY.sub(" ", scene))
+    return found.group(0) if found else None
+
+
+def _has_writing(scene: str) -> bool:
+    """Whether the scene has a label with something on it, or a package that says something."""
+    return bool(
+        re.search(r"\blabel", _BLANK_LABEL.sub(" ", scene), re.IGNORECASE)
+        or (_PACKAGE.search(scene) and _QUOTED.search(scene))
+    )
+
+
+def refusal(scene: str, used: Sequence[str]) -> str | None:
+    """Why this scene may not be drawn, in words the model can act on, or None.
+
+    ``used`` holds the scenes already in the feed.
     """
-    if noun:
-        return _DEFAULT_MOTIFS[variant].format(noun=noun)
-    return _DEFAULT_MOTIFS_UNNAMED[variant]
-
-
-# --- the varying axes -------------------------------------------------------
-#
-# Two parallel sets, one per path, in stride order: framing, arrangement,
-# light, surface. The option counts must match across both — see _AXIS_RADIX.
-
-#: Camera distance and angle, objects. This axis does most of the work — it is
-#: the difference between two photographs rather than two crops, which is why
-#: it is the fastest-varying one (stride 1).
-_FRAMINGS: tuple[str, ...] = (
-    "flat-lay seen from directly overhead, generous negative space",
-    "low three-quarter angle close to the surface",
-    "close macro crop, shallow depth of field, the subject filling the frame",
-    "wide shot with the subject small in an open field",
-    "slightly raised three-quarter view, shallow depth of field",
-    "eye-level and straight on, the objects seen edge-on against the backdrop",
-)
-
-#: How the objects sit.
-_ARRANGEMENTS: tuple[str, ...] = (
-    "scattered loosely across the surface",
-    "gathered into one tight cluster",
-    "laid out in an orderly row",
-    "grouped near one edge of the frame",
-    "resting apart from one another with space between",
-    "overlapping, one object partly hiding another",
-)
-
-#: What they sit on. Varies in material and in **value**, never in hue — the
-#: palette is locked in ``TREATMENT``, and that is what holds the feed together.
-#:
-#: The value half is newer and deliberate. Five pale neutrals differ on paper
-#: and not on screen: at feed-tile size they read as one backdrop, so the axis
-#: was contributing almost nothing. A dark surface changes the whole tonal
-#: structure of the frame while staying inside the same muted warm neutral
-#: family the treatment names — which is the only kind of range available once
-#: hue is locked.
-_SURFACES: tuple[str, ...] = (
-    "on a matte paper backdrop",
-    "on raw plaster",
-    "on pale linen cloth",
-    "on unpolished stone",
-    "on a smooth clay surface",
-    "on dark oiled wood",
-)
-
-#: Camera distance and angle, person. The still-life framings do not transfer:
-#: a flat-lay of a human being is a mortuary photograph.
-_PEOPLE_FRAMINGS: tuple[str, ...] = (
-    "wide shot, the figure small in an open room, generous negative space",
-    "medium shot from waist height, the whole movement visible",
-    "close crop, shallow depth of field, one limb filling the frame",
-    "low three-quarter angle near floor level",
-    "seen from slightly above at conversational distance",
-    "seen through a doorway at middle distance, the figure partly obscured",
-)
-
-#: What the person is doing. The counterpart of ``_ARRANGEMENTS``.
-#:
-#: Every option names an action in progress and most of them turn the face
-#: away or out of frame. That is not squeamishness about faces — it is the
-#: cheapest way to keep the render on the "someone doing the thing" side of
-#: the line, since a face addressing the camera is the single strongest cue
-#: that a photograph is selling rather than describing.
-_POSES: tuple[str, ...] = (
-    "seated cross-legged on a mat, seen from behind",
-    "mid-stretch with the body turned away from the camera",
-    "cropped close on a forearm and hand mid-effort, the rest out of frame",
-    "standing at rest, shoulders loose, pausing between efforts",
-    "lying on a mat, seen from a distance",
-    "kneeling to set something down, head lowered and turned away",
-)
-
-#: Where they are. The counterpart of ``_SURFACES``: same materials, same
-#: locked palette, scaled up from a tabletop to a room.
-_PEOPLE_SETTINGS: tuple[str, ...] = (
-    "in a plain room with a bare wooden floor",
-    "on a mat over pale concrete",
-    "beside a window hung with linen",
-    "against a bare plaster wall",
-    "on a smooth clay-coloured floor",
-    "in a dim room with dark oiled floorboards",
-)
-
-#: Direction and hardness. **Shared by both paths**, and stays inside the same
-#: daylight family so the feed does not swing between studio and candlelight.
-#:
-#: The last two are the hard and the dark end of that family, and they carry
-#: most of this axis's weight. The original four were all soft daylight —
-#: "diffused", "raking", "overcast", "late-afternoon" — which on a four-step
-#: distilled checkpoint is a distinction the render mostly does not make, so
-#: the axis was nearly a constant. Contrast and shadow depth are what the
-#: locked palette leaves free, so this is where they come from.
-_LIGHTS: tuple[str, ...] = (
-    "soft diffused daylight from one side, gentle shadows",
-    "low raking light casting long soft shadows",
-    "even overcast light, almost shadowless",
-    "warm late-afternoon light from behind, soft rim highlights",
-    "hard directional sunlight, crisp shadow edges and a bright falloff",
-    "dim low-key light from one small source, most of the frame in shadow",
-)
-
-
-# --- the fixed axis ---------------------------------------------------------
-
-#: Palette and register. **Do not add composition here.**
-#:
-#: Everything in this string is a property of the *look* — what makes twenty
-#: articles read as one publication. Camera angle, framing, arrangement and
-#: light are deliberately absent; they live in the tuples above precisely so
-#: they can differ. A clause added here is a clause that stops varying, which
-#: is how this module once produced the same photograph every time.
-#:
-#: The genre word ("still life", "unposed documentary") used to live here as
-#: ``editorial still-life photograph`` and moved out to ``_Path.genre`` when
-#: the people path arrived — it was a composition clause hiding in the treatment
-#: string, and it flatly contradicted a motif with a person in it. What is left
-#: is the part that genuinely never varies, and it is what stops the people
-#: renders from turning into stock fitness photography: same muted palette,
-#: same matte surfaces, same understated register as every still life beside
-#: them in the feed.
-TREATMENT = (
-    "editorial photograph, muted warm neutral palette, natural colour, matte "
-    "surfaces, calm and understated"
-)
-
-#: Carried in the *positive* prompt. See the module docstring: on a
-#: guidance-distilled checkpoint this is the half that actually works. Applies
-#: to every still-life combination.
-#:
-#: Two words are deliberately narrower than the obvious version. "**Branded**
-#: packaging", not packaging: several motifs name a jar or a tube, and a blanket
-#: ban contradicted them — the model was left to split the difference on every
-#: render. And "numbers" was dropped from the text ban for the same reason: it
-#: forbade the face of the timer the protocol motif asks for, while "text,
-#: lettering, labels" already covers every case that matters.
-EXCLUSIONS = (
-    "No people, no faces, hands or any part of a body. No clinical, hospital "
-    "or laboratory setting and no medical equipment. No text, lettering, "
-    "labels, logos or branded packaging. No charts, graphs, arrows or "
-    "before-and-after comparison"
-)
-
-#: The same list with the body ban replaced rather than removed.
-#:
-#: Read the two side by side: everything about clinics, text, branding and
-#: before-and-after framing is identical, because none of it was ever about
-#: whether a person was in the frame. What changes is that "no body" becomes a
-#: much more specific ban on the body being *displayed* — a physique, a
-#: transformation, a camera-facing smile. Those are the forms in which a person
-#: makes the efficacy claim, and they are what the still-life rule was actually
-#: buying. A person mid-movement makes no claim, so it is allowed; an
-#: advertisement for a result is refused in either path.
-EXCLUSIONS_WITH_PEOPLE = (
-    "The person is ordinary, unremarkable and mid-activity, never posed: no "
-    "bare or displayed physique, no bodybuilding or fitness-model posing, no "
-    "eye contact with the camera, no visible transformation or weight change, "
-    "no glamour, advertising or stock-photo register. No clinical, hospital "
-    "or laboratory setting and no medical equipment. No text, lettering, "
-    "labels, logos or branded packaging. No charts, graphs, arrows or "
-    "before-and-after comparison"
-)
-
-#: Sent regardless, for the providers and future checkpoints where it bites.
-#: Split into three so the two paths cannot drift apart in the half they share.
-_NEGATIVE_ALWAYS = (
-    "clinic, hospital, laboratory, medical equipment, syringe, before and "
-    "after, comparison, chart, graph, diagram, arrow, text, lettering, words, "
-    "numbers, label, watermark, logo, brand, packaging, trademark, "
-    "oversaturated, dramatic lighting, glamour, 3d render, cgi"
-)
-
-#: Added when no person may appear at all.
-_NEGATIVE_NO_BODY = (
-    "person, people, human, face, portrait, hand, fingers, body, skin, model, "
-    "doctor, nurse, patient"
-)
-
-#: Added when one may. **Not the absence of the line above** — a different ban,
-#: aimed at the posed and transformed body rather than at the body.
-_NEGATIVE_NO_POSING = (
-    "bodybuilder, fitness model, posing for the camera, flexing for the "
-    "camera, bare torso, six-pack, muscle definition display, weight loss "
-    "transformation, smiling at the camera, stock photo, advertisement, "
-    "doctor, nurse, patient"
-)
-
-NEGATIVE_PROMPT = f"{_NEGATIVE_NO_BODY}, {_NEGATIVE_ALWAYS}"
-NEGATIVE_PROMPT_WITH_PEOPLE = f"{_NEGATIVE_NO_POSING}, {_NEGATIVE_ALWAYS}"
-
-
-class _Path:
-    """One route through the module: a vocabulary, its exclusions, its genre.
-
-    Two instances, and the point of the class is that they are interchangeable
-    at the call site — ``build_prompt`` picks one and never branches again. The
-    axis tuples stay module-level constants rather than moving in here so they
-    remain greppable and directly importable by the tests.
-    """
-
-    __slots__ = ("axes", "exclusions", "genre", "negative")
-
-    def __init__(
-        self,
-        *,
-        genre: str,
-        framings: tuple[str, ...],
-        arrangements: tuple[str, ...],
-        lights: tuple[str, ...],
-        surfaces: tuple[str, ...],
-        exclusions: str,
-        negative: str,
-    ) -> None:
-        # Stride order, and it must stay this order — see _AXIS_RADIX.
-        self.axes = (framings, arrangements, lights, surfaces)
-        self.genre = genre
-        self.exclusions = exclusions
-        self.negative = negative
-
-    def compose(self, scene: str, seed: int, *, noun: str = "") -> str:
-        """One prompt, from a scene and the four composition digits of ``seed``.
-
-        ``noun`` leads the sentence when there is one. It used to trail the
-        motif as ``, suggesting <noun>`` — *after* three concrete object nouns
-        that had already fully specified the frame, which is why creatine,
-        ashwagandha and melatonin all drew the same jar. At the head it is the
-        thing the picture is of, and the motif reads as how to photograph it.
-
-        The default-motif path passes no ``noun``: that scene already names it
-        ("objects associated with X"), so a head would say it twice.
-        """
-        framing, arrangement, light, surface = (
-            axis[(seed // stride) % len(axis)]
-            for axis, stride in zip(self.axes, _STRIDES, strict=True)
-        )
-        subject = f"{self.genre} of {noun}" if noun else self.genre
+    if word := banned_word(scene):
         return (
-            f"{subject}: {scene}, {arrangement}. {framing}. "
-            f"{light}, {surface}. {TREATMENT}. {self.exclusions}."
+            f'it shows "{word}", which is not allowed. A ring must be named as what it is, '
+            'such as "a smart ring" or "gymnastic rings"'
+            if word.lower().startswith("ring")
+            else f'it shows "{word}", which is not allowed'
         )
-
-
-#: Options per axis, in stride order: framing, arrangement, light, surface.
-#: Both paths must match, which is checked at import — a mismatched length is
-#: what would silently break the mixed radix below.
-_AXIS_RADIX = (6, 6, 6, 6)
-
-#: Mixed radix: each stride is the product of the radices *before* it, so the
-#: four axes decompose ``seed % 500`` into four genuinely independent digits.
-#:
-#: The previous scheme used odd coprime strides ``(1, 7, 53, 401)`` on the
-#: theory that coprimality between the strides buys independence. It does not,
-#: and the failure is arithmetic rather than statistical: with stride 7 against
-#: a 5-option axis, writing ``seed = 35q + r`` gives
-#: ``(seed % 5, seed // 7 % 5) == (r % 5, r // 7)`` — 35 values of ``r`` landing
-#: on 25 pairs, so 10 combinations came up exactly twice as often as the other
-#: 15. Measured over 400k random seeds: framing × arrangement scored chi-square
-#: 49073 on 16 degrees of freedom, commonest pair 23008 against 11272 for the
-#: rarest. The quantity that matters is each stride against the *product of the
-#: preceding axis lengths*, not the strides against each other. Under the radix
-#: below the same measurement is 511 on 499, and every one of the 500
-#: combinations appears exactly once per 500 consecutive seeds.
-#:
-#: Derived rather than written out so it cannot fall out of step with the axis
-#: lengths when someone adds a sixth framing.
-_STRIDES = tuple(accumulate(_AXIS_RADIX[:-1], operator.mul, initial=1))
-
-#: Motif variants per subject — a fifth digit, on the same radix scheme.
-#:
-#: **Deliberately the slowest digit**, with a stride past every composition
-#: axis. The motif is the coarsest change this module can make: it swaps the
-#: objects in the frame rather than the camera in front of them. Flipping it on
-#: every neighbouring seed would mean two consecutive seeds share nothing, and
-#: a seed is meant to be an article's stable composition, not a reroll. So
-#: neighbouring seeds move the camera and the light; distant ones change what
-#: is being photographed.
-#:
-#: Every motif tuple must hold exactly this many options — checked at import,
-#: for the same reason the axis lengths are: a short tuple makes the digit
-#: non-uniform, and the whole point of the mixed radix is that it is not.
-_MOTIF_RADIX = 4
-
-#: The motif digit's stride: past all four composition axes.
-_MOTIF_STRIDE = _STRIDES[-1] * _AXIS_RADIX[-1]
-
-#: Distinct prompts one product can produce. ``build_prompt(x, seed=n)`` equals
-#: ``build_prompt(x, seed=n + _PERIOD)``, and every combination comes up exactly
-#: once per ``_PERIOD`` consecutive seeds.
-_PERIOD = _MOTIF_STRIDE * _MOTIF_RADIX
-
-_OBJECTS = _Path(
-    genre="Still life",
-    framings=_FRAMINGS,
-    arrangements=_ARRANGEMENTS,
-    lights=_LIGHTS,
-    surfaces=_SURFACES,
-    exclusions=EXCLUSIONS,
-    negative=NEGATIVE_PROMPT,
-)
-
-_WITH_PEOPLE = _Path(
-    genre="Unposed documentary photograph",
-    framings=_PEOPLE_FRAMINGS,
-    arrangements=_POSES,
-    lights=_LIGHTS,
-    surfaces=_PEOPLE_SETTINGS,
-    exclusions=EXCLUSIONS_WITH_PEOPLE,
-    negative=NEGATIVE_PROMPT_WITH_PEOPLE,
-)
-
-for _path in (_OBJECTS, _WITH_PEOPLE):
-    if tuple(len(axis) for axis in _path.axes) != _AXIS_RADIX:
-        raise RuntimeError(
-            f"{_path.genre!r} axis lengths "
-            f"{tuple(len(axis) for axis in _path.axes)} do not match "
-            f"_AXIS_RADIX {_AXIS_RADIX}; update the radix and re-check the "
-            "strides, or the axes stop being independent"
-        )
-
-for _name, _variants in (
-    *((f"_MOTIFS[{k.name}]", v) for k, v in _MOTIFS.items()),
-    *((f"_PEOPLE_MOTIFS[{k.name}]", v) for k, v in _PEOPLE_MOTIFS.items()),
-    ("_DEFAULT_MOTIFS", _DEFAULT_MOTIFS),
-    ("_DEFAULT_MOTIFS_UNNAMED", _DEFAULT_MOTIFS_UNNAMED),
-    *((f"_OUTCOME_SCENES[{hints[0]}]", scenes) for hints, scenes in _OUTCOME_SCENES),
-):
-    if len(_variants) != _MOTIF_RADIX:
-        raise RuntimeError(
-            f"{_name} holds {len(_variants)} variants, not _MOTIF_RADIX "
-            f"{_MOTIF_RADIX}; every motif tuple has to be the same length or "
-            "the motif digit stops being uniform across subjects"
-        )
-
-#: Longest subject noun phrase allowed into the prompt.
-SUBJECT_MAX_CHARS = 60
-
-#: Everything a plain product name needs and nothing that can steer a render.
-#: Letters, digits, spaces and the punctuation that shows up inside real
-#: supplement names (``KSM-66``, ``omega-3``, ``vitamin D3``). Commas, colons
-#: and full stops are dropped precisely because they are how a second clause
-#: would be attached.
-_UNSAFE_CHARS_RE = re.compile(r"[^A-Za-z0-9 \-+&%]")
-_WHITESPACE_RE = re.compile(r"\s+")
-
-
-def scrub_subject(product: str) -> str:
-    """Reduce free text to a short plain noun phrase.
-
-    Returns ``""`` when nothing usable survives — the caller then renders the
-    motif alone, which is a perfectly good picture, rather than interpolating an
-    empty string into the sentence.
-    """
-    cleaned = _UNSAFE_CHARS_RE.sub(" ", product)
-    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
-    if len(cleaned) <= SUBJECT_MAX_CHARS:
-        return cleaned
-    clipped = cleaned[:SUBJECT_MAX_CHARS]
-    # Cut on a word boundary; a half-word noun reads as a typo in the render.
-    return (clipped[: clipped.rfind(" ")] if " " in clipped else clipped).strip()
-
-
-def depicted_subject(product: str, fallback: str = "") -> str:
-    """The noun the picture is of.
-
-    ``product`` first because it is the extraction stage's own answer to "what
-    is this article about". ``fallback`` is the run's topic, used only when the
-    product scrubs away to nothing — which happens when a model returns a
-    product that is entirely punctuation or entirely digits.
-    """
-    return scrub_subject(product) or scrub_subject(fallback)
-
-
-def infer_motif_subject(*texts: str) -> Motif | None:
-    """Guess which objects to photograph from whatever text we have.
-
-    **Not a classification.** See ``_MOTIF_HINTS``. Returns ``None`` when
-    nothing matches, and the caller falls back to the noun itself.
-
-    Arguments are taken in **trust order** and searched one at a time, stopping
-    at the first that matches anything — the caller passes ``product`` before
-    ``topic``. Joining them into one haystack, which is what this did until it
-    was measured, lets a vague word in a low-trust field outrank a precise one
-    in a high-trust field: "Magnesium glycinate" / "magnesium for sleep quality"
-    matched ``sleep`` and drew a towel and a timer.
-    """
-    for text in texts:
-        haystack = text.lower()
-        for subject, hints in _MOTIF_HINTS:
-            for hint in hints:
-                # Word-start match: "creatine" should hit, "increase" should not.
-                if re.search(rf"\b{re.escape(hint)}", haystack):
-                    return subject
+    if _has_writing(scene):
+        return 'it describes a label; put the type of product in "label" instead'
+    words = _words(scene)
+    for other in used:
+        if words and len(words & _words(other)) / len(words) >= MAX_SHARED_WORDS:
+            return f'it is too close to a cover already in the feed: "{other}"'
     return None
 
 
-def build_prompt(
-    product: str,
-    *,
-    subject: Subject | None = None,
-    fallback: str = "",
-    ingredients: str = "",
-    seed: int = 0,
-    outcome: str = "",
-) -> tuple[str, str]:
-    """The (prompt, negative_prompt) pair for one article's imagery.
-
-    Both renders of an article call this with the same ``seed``, so both get
-    the same prompt — only the dimensions differ. That is what keeps the feed
-    tile and the article picture recognisably part of one shoot.
-
-    Args:
-        subject: the reviewer-set category. Wins over inference only for the
-            categories in ``_SUBJECT_MOTIFS``; any other category falls through
-            to inference from ``product``. ``None`` on every pipeline call — the
-            article row does not exist yet.
-        seed: selects the four composition axes and the motif variant. The
-            pipeline derives it from the run id (stable across retries);
-            Regenerate rolls a fresh one. Note this seed does real work *here*
-            even though the image provider ignores the one it is also sent.
-        outcome: the article's claims, read only for ``_OUTCOME_SCENES`` hint
-            words when ``product`` names no motif. Never written into the prompt.
-    """
-    noun = depicted_subject(product, fallback)
-    variant = (seed // _MOTIF_STRIDE) % _MOTIF_RADIX
-
-    # Trust order, and the tier that matched is load-bearing rather than
-    # incidental: only the top two open the people path. See the module
-    # docstring — a motif inferred from the topic is exactly the case where
-    # "magnesium for sleep" reads as a protocol, and drawing a person there
-    # would put a body in a supplement article.
-    chosen: Motif | None
-    if subject is not None and subject in _SUBJECT_MOTIFS:
-        chosen, confident = _SUBJECT_MOTIFS[subject], True
-    elif (matched := infer_motif_subject(product)) is not None:
-        chosen, confident = matched, True
-    elif (scenes := outcome_scene(product, outcome)) is not None:
-        # No head noun: the scene depicts the subject, and a noun like
-        # "cancer survivorship care" at the head invites a clinical picture.
-        return _OBJECTS.compose(scenes[variant], seed), _OBJECTS.negative
-    else:
-        chosen, confident = infer_motif_subject(fallback, ingredients), False
-
-    motifs: tuple[str, ...] | None
-    if confident and chosen in _PEOPLE_MOTIFS:
-        path, motifs = _WITH_PEOPLE, _PEOPLE_MOTIFS[chosen]
-    else:
-        path, motifs = _OBJECTS, _MOTIFS.get(chosen) if chosen else None
-
-    if motifs is not None:
-        # The noun leads the sentence; the motif says how to photograph it.
-        return path.compose(motifs[variant], seed, noun=noun), path.negative
-
-    # Nothing matched, so the scene names the noun itself and must not repeat
-    # it at the head.
-    return path.compose(_default_motif(noun, variant), seed), path.negative
+def _least_used(options: Sequence[str], used: Sequence[str], seed: int) -> str:
+    """The option the feed's prompts use least; ``seed`` breaks a tie."""
+    turn = seed % len(options)
+    rotated = [*options[turn:], *options[:turn]]
+    return min(rotated, key=lambda option: sum(option in prompt for prompt in used))
 
 
-def build_alt_text(
-    product: str,
-    fallback: str = "",
-    *,
-    subject: Subject | None = None,
-) -> str:
-    """What a screen reader hears.
+def _plain(text: str) -> str:
+    """One clause: a full stop inside it would break reading the scene back. A smart
+    ring is made to look like the gadget it is."""
 
-    It says three things on purpose: what the picture is, what it is about, and
-    that it is generated and decorative. The last part is not padding — a reader
-    who cannot see the image otherwise has no way to know that it illustrates
-    nothing and depicts no finding, which is precisely the misreading the locked
-    exclusions exist to prevent for everyone else.
+    def gadget(ring: re.Match[str]) -> str:
+        colour = ring[1] or "matte black "
+        # "Silver plastic" was a metal wedding ring in 3 of 3 renders.
+        return f"{re.sub('silver', 'light grey', colour, flags=re.I)}plastic {ring[2]}"
 
-    Takes the same arguments as ``build_prompt`` and, pointedly, not the
-    headline. Alt text sits *next to* the headline on the page, so repeating it
-    tells a screen-reader user nothing twice — and the headline is a claim
-    sentence, which would put a verdict inside a description of a decoration.
+    return _SMART_RING.sub(gadget, re.sub(r"[.\s]+", " ", text).strip())
 
-    ``subject`` is here only to name the picture correctly: "still life" is a
-    lie about a photograph with a person in it, and a description that
-    misdescribes the image is worse than a vague one.
-    """
-    kind = "photograph" if _draws_a_person(product, subject) else (
-        "still-life illustration"
-    )
-    return (
-        f"A generated {kind} for "
-        f"{depicted_subject(product, fallback) or 'this article'}. "
-        "Decorative: it depicts no research finding."
+
+def _unwritten(what: str) -> str:
+    """What the prompt ends with for a scene that has no writing in it."""
+    return BLANK_PACKAGING if _PACKAGE.search(what) else EXCLUSIONS
+
+
+def compose(scene: CoverScene, used: Sequence[str], seed: int) -> CoverPrompt:
+    """The full prompt. ``used`` holds the feed's stored prompts."""
+    what = _plain(scene.scene)
+    colour = re.sub(r"\s*background$", "", _plain(scene.colour), flags=re.IGNORECASE)
+    closing = _unwritten(what)
+    labelled = _LABEL.fullmatch(scene.label) and not banned_word(scene.label)
+    if labelled and _PACKAGE.search(what):
+        # This wording spelled the word right in 6 of 6 renders; 'The label reads "..."'
+        # gave SUNSCEEN and MAGNASIUM (2026-12-25).
+        closing = f'{PLAIN_PACKAGING} with only the text "{scene.label.upper()}"'
+    return CoverPrompt(
+        text=(
+            f"{_PREFIX}{what}. {colour} background. {_least_used(ANGLES, used, seed)}, "
+            f"{_least_used(LIGHTS, used, seed)}. {closing}."
+        ),
+        alt=_alt(what),
     )
 
 
-def _draws_a_person(product: str, subject: Subject | None) -> bool:
-    """The people-path predicate, minus the fallback tier.
+def own_prompt(scene: str) -> CoverPrompt:
+    """The full prompt for a scene the reviewer wrote. The colour, angle and light
+    are theirs to name, so none is added. So is what a label says."""
+    what = _plain(scene)
+    closing = PLAIN_PACKAGING if _has_writing(what) else _unwritten(what)
+    return CoverPrompt(text=f"{_PREFIX}{what}. {closing}.", alt=_alt(what))
 
-    Deliberately consults neither topic nor ingredients, for the same reason
-    ``build_prompt`` does not: only a reviewer's classification or a match
-    against ``product`` itself is confident enough to put a body in frame.
+
+def _alt(what: str) -> str:
+    # Says it is generated and shows no finding: a reader who cannot see the
+    # picture has no other way to know that.
+    return f"A generated photograph of {what}. Decorative: it depicts no research finding."
+
+
+def _user_prompt(product: str, topic: str, used: Sequence[str], refused: Sequence[str]) -> str:
+    """What the writer is asked. Each cover this subject has, and each refusal,
+    moves it on to the next of ``_VIEWS``."""
+    lines = [f"Article topic: {topic or product}", f"Subject: {product or topic}"]
+    foods = next(
+        (
+            foods
+            for name, foods in _FOOD_SOURCES.items()
+            if re.search(rf"\b{name}(?:s|\d+)?\b", product.lower())
+        ),
+        "",
+    )
+    if foods:
+        lines.append(
+            "If the article is about the nutrient itself, show one of the foods it is "
+            f"known for: {foods}"
+        )
+    stored = [m for m in map(_STORED.match, used) if m]
+    lines += ["", "Covers already in the feed:"]
+    lines += [
+        f"- {m['scene']}" + (f"; {m['colour']}" if m["colour"] else "") for m in stored
+    ] or ["(none yet)"]
+    if refused:
+        lines += ["", "Your earlier answers were refused. Choose something else:", *refused]
+    # A nutrient's covers show its foods and never its name.
+    subject = _words(f"{product} {foods}")
+    covers = sum(bool(subject & _words(m["scene"])) for m in stored)
+    if turn := covers + len(refused):
+        lines += ["", f"This time show {_VIEWS[(turn - 1) % len(_VIEWS)]}."]
+    return "\n".join(lines)
+
+
+async def write_cover_prompt(
+    model: StructuredModel,
+    *,
+    product: str,
+    topic: str,
+    used: Sequence[str],
+    seed: int,
+    record: Callable[[str, TokenUsage], None] | None = None,
+) -> CoverPrompt:
+    """Ask the light model for a scene until one passes ``refusal``.
+
+    ``used`` is the feed's stored prompts; ``record`` is told what each call spent.
+
+    Raises:
+        ImageError: no usable scene after ``MAX_RETRIES`` retries.
     """
-    if subject is not None and subject in _SUBJECT_MOTIFS:
-        return _SUBJECT_MOTIFS[subject] in _PEOPLE_MOTIFS
-    return infer_motif_subject(product) in _PEOPLE_MOTIFS
+    scenes = [m["scene"] for m in map(_STORED.match, used) if m]
+    refused: list[str] = []
+    problem = ""
+    for attempt in range(MAX_RETRIES + 1):
+        if attempt:
+            logger.info("cover scene for %r: retry %d (%s)", product, attempt, problem)
+        try:
+            result = await model.structured(
+                call="cover scene",
+                system=SCENE_SYSTEM_PROMPT,
+                user=_user_prompt(product, topic, used, refused),
+                output_format=CoverScene,
+                max_tokens=SCENE_MAX_TOKENS,
+            )
+        except LLMError as exc:
+            if record is not None and exc.usage != TokenUsage():
+                record(exc.model, exc.usage)
+            problem = str(exc)
+            if attempt < MAX_RETRIES:
+                await asyncio.sleep(retry_delay(attempt))
+            continue
+        if record is not None:
+            record(result.model, result.usage)
+        answer: CoverScene = result.output
+        reason = refusal(answer.scene, scenes)
+        if reason is None:
+            return compose(answer, used, seed)
+        problem = reason
+        # Sent back: the local model answers an unchanged prompt with the same scene.
+        refused.append(f'- "{answer.scene}": {reason}')
+    raise ImageError(f"no usable scene after {MAX_RETRIES + 1} attempts: {problem}")

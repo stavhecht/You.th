@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+from types import SimpleNamespace
 from typing import Any
 
 import asyncpg
 import pytest
+from sqlalchemy import Select
 from sqlalchemy.engine import make_url
 
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-characters-long")
@@ -184,8 +186,13 @@ class FakeMediaSession:
         # here, so this is a no-op that satisfies the `async with`.
         return _NullSavepoint()
 
-    async def execute(self, _statement: Any) -> None:
+    async def execute(self, statement: Any) -> Any:
+        if isinstance(statement, Select):  # the feed's covers: none yet
+            return SimpleNamespace(scalars=list)
         self.inserted += 1
+
+    async def rollback(self) -> None:
+        """The stage ends its read before the model calls; nothing to undo here."""
 
 
 #: The claim the shared ``payload`` fixture is about.

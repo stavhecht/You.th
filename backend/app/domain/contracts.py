@@ -920,7 +920,7 @@ class GeneratedImage(BaseModel):
     seed: int
     prompt: str = ""
     negative_prompt: str = ""
-    #: Provider-namespaced, e.g. ``huggingface/black-forest-labs/FLUX.1-schnell``.
+    #: Provider-namespaced, e.g. ``huggingface/black-forest-labs/FLUX.1-schnell`` or ``upload``.
     model: str = ""
 
 
@@ -929,16 +929,14 @@ class Illustration(BaseModel):
 
     **They are not one photograph at two aspect ratios**, and they are no
     longer even guaranteed to come from one generation — a reviewer can redraw
-    either alone. They are two renders of the same subject under the same
-    locked, claim-free treatment; see ``services/illustration.py`` for the
-    measurement that killed the stronger claim.
+    either alone. They are two renders of a scene that passed
+    ``imagery/prompt.py::refusal``, or a reviewer's own picture cropped twice.
 
     What survives all of that is the property worth having, and
     ``services/card.py`` is what enforces it: the cover reaches the feed only
     while ``lead.src`` is still the document's first image, so the tile can
     never show a picture belonging to an article this one has stopped being.
-    Neither frame asserts anything, so neither can assert what the other does
-    not — which is why redrawing one and not the other is safe.
+    A reviewer approves both, so redrawing one and not the other is safe.
     """
 
     lead: GeneratedImage

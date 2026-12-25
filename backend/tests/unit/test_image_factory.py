@@ -31,9 +31,3 @@ def test_hugging_face_with_a_key_builds_the_client() -> None:
 
 def test_an_unknown_provider_is_no_client_not_a_crash() -> None:
     assert build_image_client(Settings(image_provider="local", image_gen_key="hf_x")) is None
-
-
-def test_cover_mode_must_be_crop_or_render() -> None:
-    assert Settings().image_cover_mode == "crop"
-    with pytest.raises(ValueError, match="image_cover_mode"):
-        Settings(image_cover_mode="stretch")

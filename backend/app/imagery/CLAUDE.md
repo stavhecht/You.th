@@ -1,116 +1,117 @@
-# Imagery: the generated illustration
+# Imagery: the article's pictures
 
-How the image prompt is built and why it can never make a claim.
+How a picture is chosen and drawn, what may never be in it, and what happens when that fails.
 
 Loaded when you work under this directory; the root [CLAUDE.md](../../../CLAUDE.md) (commands, invariants, map) still applies. The reasoning behind the design is in [docs/design/03b-article-body-and-media.md](../../../docs/design/03b-article-body-and-media.md) §3.4c.
 
 ## Rules
 
-**Image generation never fails a run, and that is the deliberate opposite of the throttle
-rule.** A picture is decorative; an article without one is publishable and already renders as a
-typographic tile. `IllustrateStage` catches every image failure, records a `cause`
-(`not_configured` / `disabled` / `provider_error` / `unexpected`) in `metrics.illustrate`, and
-returns the context untouched. Compare `retrieval/throttle.py`, which must fail hard because
-recall lost to a 429 reads as a correct, cautious answer. The rule is *fail on the degradations
-nobody can see* — a missing picture is visible on the reviewer's very next screen.
+**A model proposes the scene; code decides whether it may be drawn** (2026-12-25, reversing
+"the prompt is never written by a model"). The old fixed vocabularies made
+the feed one photograph: 7 of the 10 pictures they drew were pills, powder or a jar, because a
+product type had four scenes and nothing knew what other articles used. Now
+`prompt.py::write_cover_prompt` asks the light model (`factory.py::build_scene_model`, the one
+triage uses) for a scene and a background colour. The rules on it:
 
-**The image prompt is assembled here, never by a model, and the verdict never reaches it.**
-A picture of someone looking healthier beside a supplement is an efficacy claim no citation
-backs, made in the one register readers do not read critically. The headline is excluded for the
-same reason: it is a *claim sentence*, and an image model handed a claim tries to depict it.
+- **The headline and the verdict never reach the model.** It sees the product, the topic and
+  the scenes already in the feed. Do not add the claims: a picture must not argue a conclusion,
+  and this one is drawn before a human has approved it.
+- **Text, brands and jewellery are the only banned content** (`_BANNED`; the owner's decision,
+  2026-12-25). **A ring or bracelet is refused unless the words before it say it is something
+  else** (`_NOT_JEWELLERY`: a gadget, gym equipment, food, a plain material), since FLUX draws an
+  unnamed one as a wedding ring. `_plain` makes every smart ring plastic, and matte black unless a colour was named
+  (silver becomes light grey: "silver plastic" was a wedding ring in 3 of 3): a bare
+  "smart ring" came out as jewellery in 2 of 3 renders, that in 0 of 3, and wooden gymnastic
+  rings were right in 3 of 3. This replaced a list of places that hid the ring altogether.
+  Running shoes are fine (the owner), though FLUX may draw stripes like a real maker's on them.
+  Medical settings, results, charts, screens, pills and people were refused before it, to keep a
+  picture from reading as a health claim. Do not add them back without asking. The word list
+  cannot know brand names ("a Garmin watch" passes), so the writer is told to show a plain
+  unbranded one; the reviewer catches the rest.
+- **The reviewer approves both pictures** with the article (the tile's is shown beside Publish,
+  since the article does not contain it), and is now the only check on a scene
+  that suggests a result, as well as on a wrong object.
 
-**A person may be in the frame, on the one path where the subject is an activity.** The line is
-depicting the subject versus depicting a *result*: a protocol **is** something someone does, so
-a body mid-stretch on a mat or a forearm mid-lift is a photograph of what the article is about.
-A body beside a jar, a bowl or a tube is the other case — nothing in frame is doing anything, so
-the only thing the person can be communicating is an outcome. So people are gated on the motif
-(`_PEOPLE_MOTIFS`, currently `PROTOCOL` alone) rather than switched on globally, and adding a key
-there is a decision about claims, not styling. Two guards go with it. **Only a confident signal
-opens the gate** — a motif matched against `product` itself (a reviewer's category maps to
-no `PROTOCOL` motif, so it cannot open the gate on its own); a motif
-inferred from the *topic* does not, because topics name outcomes and "magnesium for sleep"
-matches `sleep`. And `EXCLUSIONS_WITH_PEOPLE` replaces the body ban rather than dropping it: the
-clinic, text, branding and before-and-after clauses are **identical** in both, because none of
-them was ever about whether a person was present. What is newly forbidden is the body being
-*displayed* — a physique, a transformation, eye contact with the camera — which is the form the
-efficacy claim takes when a person makes it.
+**Never name something in the image prompt to keep it out.** FLUX drew rings on two of three
+hands and a bracelet by a bed when the prompt ended "No ... jewellery", and one ring without it.
+Keep it out of the scene instead.
 
-**`imagery/prompt.py` splits on one line: treatment locked, composition free.** `TREATMENT`
-(palette, matte surfaces, register) is fixed and applies to every render, both paths — that is
-what makes twenty articles read as one publication, and it is also what stops the people renders
-from becoming stock fitness photography. Framing, arrangement, light and surface are chosen by
-the **seed** from a per-path vocabulary (`_FRAMINGS`/`_ARRANGEMENTS`/`_SURFACES` for objects,
-`_PEOPLE_FRAMINGS`/`_POSES`/`_PEOPLE_SETTINGS` for a person, `_LIGHTS` shared), giving 1,296
-compositions either way. Do not add a composition clause to `TREATMENT`; that is exactly how this
-module once produced the same beige photograph for every article, with three words of eighty
-varying — and the genre word (`Still life` / `Unposed documentary photograph`) was moved out to
-`_Path.genre` for that reason, being composition hiding in the treatment string.
+**A package may be blank; if it has a label, that says the type of product and nothing else**
+(the owner, 2026-12-25). The writer fills `CoverScene.label` ("sunscreen") or leaves it empty,
+and `compose` asks for only that text, or for `BLANK_PACKAGING` when it is empty or unusable.
+Both must be said: with only "No text, labels or logos" FLUX wrote on 6 of 6 packages, with
+`BLANK_PACKAGING` on 2 of 6. At most 14 letters: "HYALURONIC ACID SERUM" came out as
+"SERUD". Of three wordings on six renders each, this one spelled every
+word right; small print still turns up sometimes, which is the reviewer's to catch.
 
-**The motif is a fifth axis, and swapping it is the only change with real amplitude.** Each
-subject held one string, so every article the hint table called a `SUPPLEMENT` — most of a
-wellness feed — rendered the same jar of capsules, and the composition axes could only
-re-photograph it: five hundred angles on one still life read as one picture. `_MOTIFS`,
-`_PEOPLE_MOTIFS`, `_DEFAULT_MOTIFS` and `_DEFAULT_MOTIFS_UNNAMED` now hold `_MOTIF_RADIX` (4)
-variants each — **every tuple the same length, checked at import**, or the digit stops being
-uniform across subjects — for 5,184 prompts (`_PERIOD`). It is deliberately the **slowest**
-digit (`_MOTIF_STRIDE` is past all four composition axes), so neighbouring seeds move the camera
-and distant ones change the objects; a seed is an article's stable composition, not a reroll.
-The noun also moved to the head of the sentence (`Still life of Ashwagandha KSM-66: …`) from a
-trailing `, suggesting <noun>` — arriving after three concrete object nouns that had already
-specified the frame, it was doing almost nothing. The default-motif path passes no head noun,
-because that scene already names it.
+**Unique means three things here.** The writer is shown up to 30 covers
+(`services/illustration.py::feed_prompts`: pending and published, this product's first), a
+scene sharing `MAX_SHARED_WORDS` of its own words with one of them is refused (its own, so a
+reviewer's one-word scene does not block every later one), and code gives each
+picture the angle and light the feed uses least. The scenes are read back out of the stored
+prompts (`_STORED`), so **changing the shape of `compose()`'s text makes every earlier cover
+invisible to the check**; there is a test on that shape through the round trip. Prompts from
+before 2026-12-25 do not match, by design.
 
-**A product that names no motif gets a scene for what the article is about**
-(`_OUTCOME_SCENES`, 2026-10-23): ten areas (gut, back, heart, brain and mood, sleep, skin,
-joints, longevity, weight and blood sugar, immunity), each `_MOTIF_RADIX` object-only variants,
-picked by hint words in `product`, then in the claims (`build_prompt(outcome=...)`), never the
-topic. Only the scene's own words reach the prompt, never the claim, and no head noun is used,
-since "cancer survivorship care" at the head invites a clinical picture. Before it, "Back pain"
-fell through to "objects associated with back pain" and FLUX drew pharmacy bottles with garbled
-labels. A product motif still wins (a magnesium article keeps its jar).
+**Covers are counted by the product's words and, for a nutrient, its foods'** (`_user_prompt`).
+A nutrient's scene never names it, so counted by name alone the view never moved on: two of five
+vitamin D covers were egg yolks beside sardines.
 
-**Tonal range comes from `_SURFACES` and `_LIGHTS`, never from hue.** Surfaces vary material
-*and value* (pale paper through dark oiled wood); lights run from even overcast through hard
-directional sunlight to near-dark. The original five pale neutrals under four flavours of soft
-daylight were nearly a constant at feed-tile size on a four-step distilled checkpoint. This is
-the only range available once the palette is locked — which it stays.
+**Keep the model's part small.** Asked for the whole prompt, Bonsai wrote ninety words in 65 s
+with the same soft light every time; asked for a bare subject it answered "iron", which an image
+model draws as metal. One length-bounded phrase takes ~20-30 s. Objects in the examples get
+copied: "folded linen" in one example put a linen napkin in five of eight scenes.
+`_FOOD_SOURCES` exists because unprompted it drew vitamin D as almonds and oranges.
 
-**The strides are a mixed radix, not coprime numbers.** Each is the product of the axis lengths
-*before* it (`_STRIDES` is derived from `_AXIS_RADIX`, so it cannot drift when someone adds a
-seventh framing — widening `(5, 5, 4, 5)` to `(6, 6, 6, 6)` touched no stride), which makes the
-axes exact digits of `seed % 5184` — every combination once per 5,184 consecutive seeds. The previous `(1, 7, 53, 401)` was chosen for coprimality between the
-strides, which buys nothing: stride 7 against a 5-option axis gives
-`(seed % 5, seed // 7 % 5) == (r % 5, r // 7)` for `seed = 35q + r`, so 10 framing×arrangement
-pairs came up exactly twice as often as the other 15 (χ² 49073 on 16 dof over 400k seeds; 511 on
-499 after). The quantity that matters is each stride against the product of the preceding axis
-lengths — which is also why both paths must keep the same option counts, checked at import, and
-why the motif digit's stride is the product of all four axes rather than a number that looked
-big enough. Sampling seeds is no longer an adequate content check at 5,184 combinations, so
-`test_no_option_in_any_vocabulary_names_a_claim_shaped_thing` checks every string in every
-vocabulary directly: it fails when a banned word is *written*, not when a seed selects it.
+**Once a subject has a cover, code says which kind of view comes next** (`_VIEWS`: its place,
+where it comes from, in use, laid out in a pattern), moving on one for each cover it has and each
+refusal. "Choose something different" was not enough: with two ashwagandha covers in the feed,
+Bonsai answered every request with the same dried root in a bowl, and 3 of 4 further topics
+were refused four times and ended with no picture (measured 2026-12-25; with the views, 7 of 7
+topics pass, in 17-97 s and up to three refusals). Word a view so it does
+not end up in the scene: "one piece, very close, nothing else" made a ring match a root. To re-check after a
+prompt change, write several scenes for *one* product, adding each to `used`; six different
+products all pass first time and show nothing.
 
-**The seed selects the prompt, not the sampler, and that distinction is the whole design.** The
-provider ignores the seed it is sent (measured — see `seed_for_run`), so randomising harder
-cannot help: those identical renders already came from different noise. The prompt was the
-narrow thing. `seed_for_run` therefore gives an article a stable composition across retries and
-`fresh_seed` makes Regenerate genuinely recompose, both by our own selection.
+**A failed call is retried `MAX_RETRIES` (3) times, each on its own**: the scene, the article's
+picture, the tile's. A refused scene goes back with the reason, which is what makes the retry
+worth anything on a local model at temperature 0. After that there is no picture and no
+fallback prompt: the desk says so and the reviewer presses Upload picture.
 
-Three traps when editing. `subject` is `None` on every pipeline call (reviewer-set; the article
-row does not exist yet), so `infer_motif_subject` — a keyword map over product, then topic and
-ingredients — picks the motif. **That is not a classification**: it chooses which objects get
-photographed, is never shown to a reader, and never writes `articles.subject`, which stays
-reviewer-set because a wrong subject is a false statement on the page while a wrong motif is a
-slightly odd still life. **Its arguments are in trust order and it stops at the first field that
-matches**, which is load-bearing rather than tidy: it used to join product + topic + ingredients
-into one haystack, so a vague word in a low-trust field outranked a precise one in a high-trust
-field. `SUPPLEMENT` is checked last and `PROTOCOL` holds `sleep`, `exercise`, `training` and
-`therapy` — which is how articles name their *outcome* — so "Magnesium glycinate" / "magnesium
-for sleep quality", "Melatonin" / "melatonin for sleep" and "Whey protein" / "protein for muscle
-after exercise" all drew a towel and a timer. Since topics routinely name an outcome that was
-the common path for supplements, not an edge case. Within-list order cannot fix it; only the
-field tiering can. **`negative_prompt` is close to a no-op on FLUX.1-schnell** — it is
-guidance-distilled at `guidance_scale=0.0`, so the exclusions ride in the *positive* prompt and
-must stay there; the tests fail if they are "tidied" into the negative channel. And the
-exclusions are deliberately narrower than they look — *branded* packaging, and no ban on
-numbers — because several motifs name a jar, a tube or a timer, and a blanket ban contradicted
-them on every render.
+**A reviewer can write the scene** (Describe picture in the editor; `prompt` on the regenerate
+route). `own_prompt` draws it as written, adding only the exclusions: no colour, angle or light,
+and no similarity check, since they can see the picture. The banned content is refused there too
+(422). The light model is not called, so it works while that model is down. Later scenes are
+compared against it like any other.
+
+**Image generation never fails a run, the deliberate opposite of the throttle rule.**
+`IllustrateStage` catches every failure and records a `cause` (`not_configured` / `disabled` /
+`provider_error` / `unexpected`) in `metrics.illustrate`. A missing picture is visible on the
+reviewer's next screen; recall lost to a 429 is not (`retrieval/throttle.py`).
+
+**A reviewer's upload becomes an ordinary pair.** `encode.py::fit_upload` turns it upright,
+drops its metadata (GPS included), puts a see-through background on white and centre-crops it to both shapes
+(refusing one it would have to enlarge more than twice, `MAX_UPSCALE`), so `derive_card` treats it
+like a drawn one. `model` is `"upload"`, with no prompt.
+
+## Models and providers
+
+Measured 2026-12-25, the same eight prompts on five models through `fal-ai`:
+
+| Model | Price | Result |
+|---|---|---|
+| FLUX.1-schnell (**the default, the owner's choice**) | $0.003 | cheapest; often ignores the background colour |
+| Z-Image-Turbo | $0.005 | follows the colour, 7-10 s; the one to switch to (`IMAGE_STEPS=8`) |
+| Krea 2 Turbo | $0.008 | as good; commercial terms of its community licence not confirmed |
+| Qwen-Image-2512 | $0.02 | good, no clear gain |
+| ERNIE-Image-Turbo | $0.01 | 3 of 8 timed out |
+
+- **`IMAGE_GUIDANCE_SCALE` stays unset.** The old `0.0` is a 422 from fal-ai ("greater than or
+  equal to 1"), and `nscale`, which accepted it, no longer serves the model: with the old
+  settings every render failed.
+- **Check a model's task before switching**: Hugging Face maps FLUX.2 klein, FLUX.2 dev and
+  FLUX 3 klein as image-to-image, and `text_to_image` refuses them. Gemini (Nano Banana) is not
+  on Hugging Face at all and needs its own client.
+- There is no negative prompt: the distilled checkpoints ignore one, so the exclusions ride in
+  the positive prompt.
+- `python -m evaluation.image_check` draws a report's articles with the production parts.

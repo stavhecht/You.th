@@ -11,7 +11,9 @@ synthesize → illustrate → validate → verify → persist — in `pipeline/s
 Each stage is `(input, ctx) -> output` and maps 1:1 onto a future Step Functions state, so keep
 stages free of transport concerns. `ILLUSTRATE` sits where it does for a reason at both ends:
 it needs `ctx.draft`, so it must follow SYNTHESIZE, and **PERSIST must stay last** because its
-write commits atomically with the run-completion row (see below). `FULL_TEXT` follows RANK so it
+write commits atomically with the run-completion row (see below). Since 2026-12-25 it calls the
+light model for the scene, after reading the feed's covers; its `session.rollback()` only closes
+that read, so no transaction stays open across the model and render calls. It writes nothing before. `FULL_TEXT` follows RANK so it
 reads only papers that made the cut, after the refinement loop has finished with them, and
 `APPRAISE` follows it for the same reason; the revision loop returns to SYNTHESIZE, not to it.
 `pipeline_stage_runs.ordinal` comes from list position *offset by the refinement round*, so runs

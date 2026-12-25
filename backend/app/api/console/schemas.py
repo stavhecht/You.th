@@ -337,6 +337,13 @@ class RegenerateIllustrationRequest(CamelModel):
         min_length=1,
         max_length=2,
     )
+    #: What the reviewer wants to see, in place of a scene the light model picks.
+    prompt: str | None = Field(default=None, max_length=300)
+
+    @field_validator("prompt")
+    @classmethod
+    def _blank_is_none(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
 
     @field_validator("frames")
     @classmethod

@@ -7,46 +7,29 @@ would be a feed tile that no longer matches the article it belongs to — which
 is precisely the failure the pairing rule in ``services/card.py`` exists to
 prevent, arriving through the back door.
 
-Two renders, one prompt, one seed: landscape for the prose column, portrait for
-the feed tile.
+A light model writes the scene, told what the feed already shows
+(``imagery/prompt.py``), then two renders of that one prompt: landscape for the
+prose column, portrait for the feed tile. Each call, the scene and either
+render, is retried ``MAX_RETRIES`` times; after that there is no picture, and
+the desk asks the reviewer for one, which ``illustration_from_upload`` crops to
+the same two shapes.
 
-**They are two pictures of the same subject in the same style — not one
-photograph at two aspect ratios.** That distinction was measured, not assumed,
-and it cost a wrong claim in the docs before it was: the same prompt and the
-same seed at two sizes produce visibly different compositions, because the
-latent noise a seed initialises has the shape of the frame. Worse, on the
-provider this actually routes to (`nscale`, through HF's OpenAI-shaped
-`/v1/images/generations`), **the seed is ignored outright** — two renders at
-identical prompt, size and seed came back different. See ``seed_for_run``.
+**They are two pictures of the same scene, not one photograph at two aspect
+ratios**: the noise a seed initialises has the shape of the frame, so one prompt
+and one seed at two sizes compose differently. What the pairing rule guarantees
+is narrower and still worth having: the tile's picture was made for this
+article, and is discarded the moment the article's own picture is no longer the
+one beside it.
 
-So what the pairing rule in ``services/card.py`` guarantees is narrower than
-"the tile is a crop of the article's picture", and it is still the thing worth
-guaranteeing: the tile's picture came from the same generation, for this
-article, under the same locked claim-free prompt, and it is discarded the
-moment the article's own picture is no longer the one drawn beside it. Neither
-frame asserts anything, so neither can assert something the other does not.
-
-**``IMAGE_COVER_MODE=crop`` (the default since 2026-09-30) makes them one
-photograph**: the landscape lead is rendered once and the portrait cover is
-centre-cropped out of it with Pillow (``imagery/encode.py::crop_to_ratio``),
-which also halves the bill. The still-life style centres its subject in
-generous negative space, so the crop is safe. Everything above describes
-``render`` mode, which draws the cover as its own generation.
-
-Nothing is written back until every requested frame has been drawn and stored.
+Nothing is stored until every requested frame has been drawn.
 A first render that succeeds beside a second that fails leaves the article
-exactly as it was — which matters most in the case that looks least dangerous,
-a cover drawn against a lead that then failed: a tile picture with nothing in
-the article to pair it against is the one state ``derive_card`` cannot reason
-about.
+exactly as it was — a cover with no lead is the one state ``derive_card`` cannot
+reason about.
 
 **Either frame can be drawn on its own** (``frames=``), keeping the other from
-``keep=``. That is a reviewer affordance — liking the article's picture and not
-the tile's should not cost two renders to fix one — and it is safe for the same
-reason the pair was never a photograph and its crop: both frames come from the
-same locked, claim-free prompt builder for the same article, so neither can
-assert anything the other does not. What it does mean is that provenance had to
-move onto the frames themselves; see ``domain/contracts.py::GeneratedImage``.
+``keep=``: liking the article's picture and not the tile's should not cost two
+renders to fix one. That is why provenance lives on the frames; see
+``domain/contracts.py::GeneratedImage``.
 """
 
 from __future__ import annotations
@@ -55,19 +38,31 @@ import asyncio
 import hashlib
 import logging
 import secrets
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.contracts import GeneratedImage, Illustration
-from app.domain.enums import ImageFrame, Subject
-from app.imagery.base import ImageClient, ImageError, ImageRequest, RenderedImage
-from app.imagery.encode import crop_to_ratio
-from app.imagery.prompt import build_alt_text, build_prompt
+from app.domain.enums import ArticleStatus, ImageFrame
+from app.domain.models import Article
+from app.imagery.base import (
+    MAX_RETRIES,
+    ImageClient,
+    ImageError,
+    ImageRequest,
+    RenderedImage,
+    retry_delay,
+)
+from app.imagery.encode import fit_upload
+from app.imagery.prompt import CoverPrompt, own_prompt, write_cover_prompt
+from app.llm.base import TokenUsage
+from app.research.review import StructuredModel
 from app.services.media import (
     MEDIA_SRC_RE,
     StoredImage,
     UnsupportedMediaError,
+    prepare_image,
     store_image,
 )
 
@@ -77,32 +72,21 @@ logger = logging.getLogger(__name__)
 #: providers that reject anything wider than 32 bits.
 _SEED_MODULUS = 2**32
 
+#: How many of the feed's covers the scene writer is shown and checked against.
+FEED_COVERS = 30
+
+#: ``GeneratedImage.model`` for a picture the reviewer supplied.
+UPLOADED = "upload"
+
 #: What the pipeline asks for every time, and the console's default.
 BOTH_FRAMES: frozenset[ImageFrame] = frozenset(ImageFrame)
 
 
 def seed_for_run(run_id: str) -> int:
-    """A stable seed for one run — *intended* so a retry redraws the same picture.
+    """A stable seed for one run, so a retried run keeps its angle, light and noise.
 
-    The intent: a run that failed retryably at synthesis and succeeded on
-    attempt two is the same article, and re-rolling would show a reviewer a
-    different picture on their second look for no reason visible to them.
-
-    **Measured 2026-08-24: the image provider does not honour it.** Two renders
-    at identical prompt, size and seed came back byte-different through
-    `nscale`, which HF's router reaches via an OpenAI-shaped images endpoint
-    that has no seed parameter to carry.
-
-    So the seed is sent to the provider on spec and ignored — but it is **not**
-    decorative, because `imagery/prompt.py` uses it to choose the prompt's
-    arrangement, framing, light and surface. That selection is ours, runs before
-    the request, and cannot be ignored by anyone. The practical effect is the
-    one originally wanted: a retried run composes the same photograph, and
-    Regenerate composes a different one. What a stable seed no longer buys is
-    byte-identical output, so a retry still pays for a second file.
-
-    `fal-ai` and `replicate` do honour seeds and are one `IMAGE_INFERENCE_PROVIDER`
-    line away, which would restore that last property too.
+    fal-ai and replicate honour a seed. ``nscale``, which served this until it
+    dropped the model, ignored it (measured 2026-08-24).
 
     Hashed rather than sliced out of the uuid so it keeps working if run ids
     ever stop being uuids.
@@ -119,14 +103,38 @@ def fresh_seed() -> int:
     return secrets.randbelow(_SEED_MODULUS)
 
 
+async def feed_prompts(session: AsyncSession, product: str) -> list[str]:
+    """The prompts behind the feed's pictures: this product's first, then newest.
+
+    Drafts waiting for review count, since they are the next tiles. So does the
+    article being redrawn: Regenerate means "not that one".
+    """
+    rows = await session.execute(
+        select(Article.generated_imagery)
+        .where(
+            Article.status.in_([ArticleStatus.PENDING_REVIEW, ArticleStatus.PUBLISHED]),
+            Article.generated_imagery.is_not(None),
+        )
+        .order_by(func.lower(Article.product) != product.lower(), Article.created_at.desc())
+        .limit(FEED_COVERS)
+    )
+    prompts = [
+        (imagery.get(frame) or {}).get("prompt")
+        for imagery in rows.scalars()
+        for frame in ("lead", "cover")
+    ]
+    # A pair drawn together shares its prompt; dict keys keep the order.
+    return list(dict.fromkeys(p for p in prompts if p))[:FEED_COVERS]
+
+
 async def generate_illustration(
     client: ImageClient,
+    writer: StructuredModel | None,
     *,
     product: str,
     topic: str = "",
-    subject: Subject | None = None,
-    ingredients: str = "",
-    outcome: str = "",
+    own_scene: str | None = None,
+    used: Collection[str] = (),
     lead_size: tuple[int, int],
     cover_size: tuple[int, int],
     session: AsyncSession,
@@ -134,50 +142,37 @@ async def generate_illustration(
     seed: int,
     frames: Collection[ImageFrame] = BOTH_FRAMES,
     keep: Illustration | None = None,
-    cover_from_lead: bool = False,
+    record: Callable[[str, TokenUsage], None] | None = None,
 ) -> Illustration:
-    """Render the requested frames, store them, and describe what was made.
+    """Write the scene, render the requested frames, store them, describe them.
 
     Args:
+        writer: the light model that proposes the scene. Unused with ``own_scene``.
+        own_scene: what the reviewer asked to see, in place of a proposed scene.
+        used: ``feed_prompts``. Read by the caller, not here, so the pipeline can
+            end that read's transaction before the slow calls below.
         session: where the bytes go — ``media_objects``, via
             ``services/media.py``. **Not committed here.** In the pipeline that
             is the orchestrator's stage commit, and in the console it is the
             request session; either way the images land with the row that
-            points at them or not at all, which the disk store could not offer.
-        subject: ``None`` on every pipeline call — it is reviewer-set and the
-            article does not exist yet. The regenerate route passes the real
-            one, which is why pressing it after classifying a draft is worth
-            doing. Absent, ``imagery/prompt.py`` infers which objects to
-            photograph from the text below; that inference picks a picture and
-            is never written to ``articles.subject``.
-        ingredients: joined actives, as one more signal for that inference.
-        outcome: the joined claims, read for ``imagery/prompt.py``'s outcome
-            scenes when the product names no motif; never put in the prompt.
-        seed: selects the prompt's arrangement, framing, light and surface.
-            Every frame drawn on this call shares it, so they come from one
-            shoot; a frame carried over from ``keep`` keeps its own.
+            points at them or not at all.
+        seed: breaks ties between angles and lights, and goes to the provider.
+            A frame carried over from ``keep`` keeps its own.
         frames: which frames to draw. Both, unless a reviewer asked for one.
         keep: the article's current illustration, whose frames fill in for any
-            not being redrawn. Required whenever ``frames`` is partial —
-            returning half an ``Illustration`` is not representable, and it
-            should not be: the tile's cover is only ever honest next to a lead.
-        cover_from_lead: render the lead once and centre-crop the cover out of
-            it (``IMAGE_COVER_MODE=crop``). Both frames are then always drawn
-            together — a cover cut from a lead that is not the article's own
-            would break the pairing rule — so ``frames`` and ``keep`` are
-            ignored, and the call costs one render, not two.
+            not being redrawn. Required whenever ``frames`` is partial.
+        record: told what each scene call spent, for the run's token ledger.
 
     Raises:
         ValueError: a partial redraw with nothing to keep the other frame from.
             A caller mistake rather than a provider failure, so it is not an
-            ``ImageError`` — the console checks for it and answers 409, which
-            is a different sentence to a reviewer than "the provider failed".
-        ImageError: a render failed, a result is too large for the store, or a
-            stored path came back in a shape the document checker would refuse.
-            Callers in the pipeline treat this as "no picture", never as a
-            reason to fail a run.
+            ``ImageError`` — the console checks for it and answers 409.
+        ImageError: no usable scene or no render after the retries, a result too
+            large for the store, or a stored path the document checker would
+            refuse. The pipeline treats this as "no picture", never as a reason
+            to fail a run.
     """
-    wanted = BOTH_FRAMES if cover_from_lead else frozenset(frames)
+    wanted = frozenset(frames)
     if not wanted:
         raise ValueError("generate_illustration was asked to draw no frames")
     if (carried := BOTH_FRAMES - wanted) and keep is None:
@@ -186,60 +181,81 @@ async def generate_illustration(
             f"illustration to take the {_names(carried)} frame from"
         )
 
-    # One prompt for every frame drawn on this call — same seed, so they pick
-    # the same arrangement, framing, light and surface. The seed does real work
-    # here even though the provider ignores the copy it is also sent; see
-    # ``seed_for_run``.
-    prompt, negative_prompt = build_prompt(
-        product,
-        subject=subject,
-        fallback=topic,
-        ingredients=ingredients,
-        seed=seed,
-        outcome=outcome,
-    )
-    # Same `subject` as the prompt, so the alt text cannot call a photograph of
-    # someone on a mat a still life. It gets no `topic`, matching the people
-    # predicate in `build_prompt` — see `prompt.py::_draws_a_person`.
-    alt = build_alt_text(product, topic, subject=subject)
+    if own_scene:
+        prompt = own_prompt(own_scene)
+    elif writer is None:
+        raise ValueError("no scene was given and there is no model to write one")
+    else:
+        prompt = await write_cover_prompt(
+            writer, product=product, topic=topic, used=list(used), seed=seed, record=record
+        )
 
-    async def draw_or_keep(frame: ImageFrame, size: tuple[int, int]) -> GeneratedImage:
-        if frame not in wanted:
+    # Every render comes before the first write: storing one opens a transaction,
+    # which would then hold a database connection through the next render.
+    # Together, because the console's request has under 30 seconds on AWS.
+    sizes = {ImageFrame.LEAD: lead_size, ImageFrame.COVER: cover_size}
+    order = [frame for frame in sizes if frame in wanted]
+    tasks = [
+        asyncio.create_task(_render(client, prompt, sizes[frame], seed)) for frame in order
+    ]
+    try:
+        renders = await asyncio.gather(*tasks)
+    finally:
+        # One failed for good: stop the other, whose retries would still be billed.
+        for task in tasks:
+            task.cancel()
+    drawn = dict(zip(order, renders, strict=True))
+
+    async def store_or_keep(frame: ImageFrame) -> GeneratedImage:
+        if frame not in drawn:
             # Guarded above: `keep` cannot be None while any frame is carried.
             assert keep is not None
             return keep.lead if frame is ImageFrame.LEAD else keep.cover
-        return await _render_and_store(
-            client,
-            prompt=prompt,
-            negative_prompt=negative_prompt,
-            size=size,
-            seed=seed,
-            alt=alt,
+        return await _store_frame(
+            drawn[frame],
+            prompt=prompt.text,
+            alt=prompt.alt,
+            model=client.model_id,
             session=session,
             max_bytes=max_bytes,
             frame=frame,
         )
 
-    if cover_from_lead:
-        rendered = await _render(
-            client, prompt=prompt, negative_prompt=negative_prompt, size=lead_size, seed=seed
-        )
-        cropped = await asyncio.to_thread(crop_to_ratio, rendered, cover_size)
-        lead = await _store_frame(
-            rendered, client=client, prompt=prompt, negative_prompt=negative_prompt,
-            seed=seed, alt=alt, session=session, max_bytes=max_bytes, frame=ImageFrame.LEAD,
-        )
-        cover = await _store_frame(
-            cropped, client=client, prompt=prompt, negative_prompt=negative_prompt,
-            seed=seed, alt=alt, session=session, max_bytes=max_bytes, frame=ImageFrame.COVER,
-        )
-        return Illustration(lead=lead, cover=cover)
+    return Illustration(
+        lead=await store_or_keep(ImageFrame.LEAD),
+        cover=await store_or_keep(ImageFrame.COVER),
+    )
 
-    # Sequentially, in document order. Two concurrent renders would halve the
-    # wait and double the peak spend on a provider that bills per image; the
-    # reviewer is looking at a spinner either way.
-    lead = await draw_or_keep(ImageFrame.LEAD, lead_size)
-    cover = await draw_or_keep(ImageFrame.COVER, cover_size)
+
+async def illustration_from_upload(
+    data: bytes,
+    *,
+    alt: str,
+    lead_size: tuple[int, int],
+    cover_size: tuple[int, int],
+    session: AsyncSession,
+    max_bytes: int,
+) -> Illustration:
+    """A reviewer's own picture, cropped to the article's and the tile's shapes.
+
+    Raises:
+        UnsupportedMediaError: not one of the four formats the store accepts.
+        ImageError: the right format, but too small or it does not decode.
+    """
+    prepare_image(data)  # the store's format check, before a decoder sees the bytes
+    fitted = await asyncio.to_thread(fit_upload, data, (lead_size, cover_size))
+    lead, cover = [
+        await _store_frame(
+            rendered,
+            prompt="",
+            alt=alt,
+            model=UPLOADED,
+            session=session,
+            max_bytes=max_bytes,
+            frame=frame,
+        )
+        for rendered, frame in zip(fitted, (ImageFrame.LEAD, ImageFrame.COVER), strict=True)
+    ]
     return Illustration(lead=lead, cover=cover)
 
 
@@ -247,62 +263,27 @@ def _names(frames: Iterable[ImageFrame]) -> str:
     return " and ".join(sorted(frame.value for frame in frames))
 
 
-async def _render_and_store(
-    client: ImageClient,
-    *,
-    prompt: str,
-    negative_prompt: str,
-    size: tuple[int, int],
-    seed: int,
-    alt: str,
-    session: AsyncSession,
-    max_bytes: int,
-    frame: ImageFrame,
-) -> GeneratedImage:
-    rendered = await _render(
-        client, prompt=prompt, negative_prompt=negative_prompt, size=size, seed=seed
-    )
-    return await _store_frame(
-        rendered,
-        client=client,
-        prompt=prompt,
-        negative_prompt=negative_prompt,
-        seed=seed,
-        alt=alt,
-        session=session,
-        max_bytes=max_bytes,
-        frame=frame,
-    )
-
-
 async def _render(
-    client: ImageClient,
-    *,
-    prompt: str,
-    negative_prompt: str,
-    size: tuple[int, int],
-    seed: int,
+    client: ImageClient, prompt: CoverPrompt, size: tuple[int, int], seed: int
 ) -> RenderedImage:
+    """One render, retried ``MAX_RETRIES`` times."""
     width, height = size
-    return await client.render(
-        ImageRequest(
-            prompt=prompt,
-            negative_prompt=negative_prompt,
-            width=width,
-            height=height,
-            seed=seed,
-        )
-    )
+    request = ImageRequest(prompt=prompt.text, width=width, height=height, seed=seed)
+    for attempt in range(MAX_RETRIES):
+        try:
+            return await client.render(request)
+        except ImageError as exc:
+            logger.info("render failed (%s); retry %d", exc, attempt + 1)
+            await asyncio.sleep(retry_delay(attempt))
+    return await client.render(request)
 
 
 async def _store_frame(
     rendered: RenderedImage,
     *,
-    client: ImageClient,
     prompt: str,
-    negative_prompt: str,
-    seed: int,
     alt: str,
+    model: str,
     session: AsyncSession,
     max_bytes: int,
     frame: ImageFrame,
@@ -316,7 +297,7 @@ async def _store_frame(
         rendered.width,
         rendered.height,
         len(rendered.data),
-        seed,
+        rendered.seed,
         stored.src,
     )
     return GeneratedImage(
@@ -326,11 +307,9 @@ async def _store_frame(
         height=rendered.height,
         seed=rendered.seed,
         # Recorded per frame, not per pair: after a partial redraw these two
-        # genuinely differ, and a shared field would have to be wrong about one
-        # of them. See ``domain/contracts.py::GeneratedImage``.
+        # genuinely differ. See ``domain/contracts.py::GeneratedImage``.
         prompt=prompt,
-        negative_prompt=negative_prompt,
-        model=client.model_id,
+        model=model,
     )
 
 

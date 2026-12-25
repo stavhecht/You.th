@@ -14,12 +14,11 @@ from the other direction: sleeping would hold a request open for the length of
 the block, and the caller here is a browser waiting on a button. A 429 with
 ``Retry-After`` lets the console say "in 40 seconds" instead of hanging.
 
-**It counts successes, not failures.** That is the difference, and it is why
-this is not just another ``LoginThrottle`` instance. A login throttle counts
-what went *wrong*, and a correct password clears the counter. Here the thing
-worth counting is the thing that *worked* — a render that succeeded is the one
-that was billed. A failed render costs nothing and is not counted, so a
-provider outage cannot lock a reviewer out of retrying once it recovers.
+**It counts renders asked for, whether or not the press succeeds.** A login
+throttle counts what went *wrong*, and a correct password clears the counter; here
+nothing clears it. It counted successes only until 2026-12-25, but a press draws two
+pictures with retries, so one that fails or times out may still have been billed. The
+cost is that a provider outage uses up the budget too, for one window at most.
 
 **It is keyed by reviewer, not by IP.** The budget being protected is the
 project's inference credit, which is per account and not per address, and
@@ -92,7 +91,7 @@ class SpendThrottle(Protocol):
         ...
 
     async def record(self, key: str, count: int = 1) -> None:
-        """Count ``count`` charged events — one per render actually billed."""
+        """Count ``count`` charged events — one per render asked for."""
         ...
 
 

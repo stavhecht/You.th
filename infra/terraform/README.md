@@ -60,6 +60,8 @@ Estimated for us-east-1, low traffic, and 6 to 10 articles a week. Not measured.
 
 ## Known limits
 
+- **Drawing a picture at the review desk stops at 25 seconds** (`DRAW_SECONDS` in `api/console/review.py`), because the API Lambda is stopped at 29. The reviewer is told it took too long. The worker has no such limit.
+- **An uploaded file must be under about 4.5 MB**, Lambda's 6 MB request limit after encoding. The desk scales a larger photo down before sending it (`frontend/src/lib/shrinkImage.ts`); a larger GIF is refused by AWS.
 - **One NAT instance.** If it stops, the API and the worker lose the internet. `network.tf` says how to switch to a NAT Gateway (about $30 a month more).
 - **Lambda gets its secrets as environment variables.** The ECS tasks read them from Secrets Manager. See the note in `settings.tf`.
 - **The API Lambda holds one database connection per request, with no pool.** `api_reserved_concurrency` (10) caps it below db.t4g.micro's connection limit.

@@ -3,7 +3,7 @@
  * the public feed. The drafts were written by the real pipeline (with the
  * models faked) in browser_seed.py, so they carry sources like a real draft.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { DRAFTS, REVIEWER, expect, test } from "./fixtures";
 
@@ -61,6 +61,134 @@ test("the editor shows what the cursor is in, and opening a draft saves nothing"
   await editor.click();
   await bold.click();
   await expect(bold).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a draft with no picture asks for one, and the upload reaches the feed tile", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole("link", { name: new RegExp(DRAFTS.ashwagandha.replace("?", "\\?")) }).click();
+  const notice = page.getByText("This draft has no picture.");
+  await expect(notice).toBeVisible();
+
+  // Cancel on the description means "not this one": nothing is uploaded.
+  let uploads = 0;
+  page.on("request", (sent) => (uploads += sent.url().endsWith("/illustration/upload") ? 1 : 0));
+  page.once("dialog", (dialog) => void dialog.dismiss());
+  await page
+    .getByLabel("Picture for the article and its feed tile")
+    .setInputFiles("public/media/hero-poster.jpg");
+  await page.waitForTimeout(500);
+  expect(uploads).toBe(0);
+  await expect(notice).toBeVisible();
+
+  // Publish waits until the new tile picture is on screen to be checked.
+  let showTile = () => {};
+  const held = new Promise<void>((resolve) => (showTile = resolve));
+  await page.route("**/card", async (route) => {
+    await held;
+    await route.continue();
+  });
+  page.once("dialog", (dialog) => void dialog.accept("Waves on a beach"));
+  await page
+    .getByLabel("Picture for the article and its feed tile")
+    .setInputFiles("public/media/hero-poster.jpg");
+  await expect(page.locator('.ProseMirror img[alt="Waves on a beach"]')).toBeVisible();
+  await expect(page.getByText(/^Saved/)).toBeVisible();
+  const publish = page.getByRole("button", { name: "Publish to the public feed" });
+  await expect(publish).toBeDisabled();
+  showTile();
+  await expect(publish).toBeEnabled();
+  await expect(notice).toBeHidden();
+  // The tile's own crop shows beside Publish, without opening the preview.
+  await expect(page.locator('figure img[alt="Waves on a beach"]').last()).toBeVisible();
+  await expect(page.getByText("The picture on the feed tile.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Show draft" }).click();
+  await expect(page.getByText("The tile shows this article's portrait picture.")).toBeVisible();
+});
+
+/** Picks a PNG over the server's own 8 MB limit: noise does not compress. */
+function sendNoise(input: Locator, seeThroughCorner: boolean): Promise<number> {
+  return input.evaluate(async (element: HTMLInputElement, corner: boolean) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2400;
+    canvas.height = 1600;
+    const context = canvas.getContext("2d")!;
+    const noise = context.createImageData(2400, 1600);
+    for (let i = 0; i < noise.data.length; i++) {
+      noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+    }
+    context.putImageData(noise, 0, 0);
+    if (corner) context.clearRect(0, 0, 300, 300);
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+    const files = new DataTransfer();
+    files.items.add(new File([blob!], "photo.png", { type: "image/png" }));
+    element.files = files.files;
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+    return blob!.size;
+  }, seeThroughCorner);
+}
+
+test("a photo too large to send is scaled down first", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: new RegExp(DRAFTS.ashwagandha.replace("?", "\\?")) }).click();
+  const picker = page.getByLabel("Picture for the article and its feed tile");
+  await expect(picker).toBeAttached();
+  page.once("dialog", (dialog) => void dialog.accept("Grey noise"));
+  const answered = page.waitForResponse((r) => r.url().endsWith("/illustration/upload"));
+
+  const size = await sendNoise(picker, false);
+  expect(size).toBeGreaterThan(8 * 1024 * 1024);
+  expect((await answered).status()).toBe(200);
+  await expect(page.locator('.ProseMirror img[alt="Grey noise"]')).toBeVisible();
+
+  // The Image button's pictures go into the text: a see-through one stays so.
+  page.once("dialog", (dialog) => void dialog.accept("Cut-out"));
+  await sendNoise(page.locator('input[type="file"][multiple]'), true);
+  const cutOut = page.locator('.ProseMirror img[alt="Cut-out"]');
+  await expect(cutOut).toBeVisible();
+  const cornerAlpha = await cutOut.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    context.drawImage(img, 0, 0);
+    return context.getImageData(5, 5, 1, 1).data[3];
+  });
+  expect(cornerAlpha).toBe(0);
+});
+
+test("a reviewer describes the picture and keeps the words when it fails", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: new RegExp(DRAFTS.ashwagandha.replace("?", "\\?")) }).click();
+  await page.getByRole("button", { name: "Describe picture" }).click();
+  const words = page.getByLabel("Describe the picture");
+  await expect(page.getByRole("button", { name: "Draw it" })).toBeDisabled();
+
+  await words.fill("a jar with a logo");
+  await page.getByRole("button", { name: "Draw it" }).click();
+  await expect(page.getByText('Take "logo" out and try again.')).toBeVisible();
+  await expect(words).toHaveValue("a jar with a logo");
+
+  // While one is being drawn, Publish waits and leaving asks first.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/illustration", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await words.fill("a cup of chamomile tea on a windowsill");
+  await words.press("Enter");
+  const publish = page.getByRole("button", { name: "Publish to the public feed" });
+  await expect(publish).toBeDisabled();
+  page.once("dialog", (dialog) => void dialog.dismiss());
+  await page.getByRole("button", { name: "← Queue" }).click();
+  await expect(words).toBeVisible();
+
+  // Image generation is off in this stack, so a good prompt gets that far.
+  release();
+  await expect(page.getByText("Image generation is off")).toBeVisible();
+  await expect(publish).toBeEnabled();
 });
 
 test("the social panel names a failed weekly run and fetches relations on demand", async ({
@@ -262,6 +390,11 @@ test("a published article is corrected with a note, then withdrawn", async ({ pa
 
   // Typing is a draft: readers still see the approved text.
   const editor = page.locator(".ProseMirror");
+  await expect(editor).toBeVisible();
+  // A published article's pictures cannot change, so nothing offers to.
+  for (const name of ["Regenerate picture", "Describe picture", "Upload picture"]) {
+    await expect(page.getByRole("button", { name })).toHaveCount(0);
+  }
   await editor.click();
   await page.keyboard.type(" A corrected sentence.");
   await page.getByLabel("What the correction changes").fill("Added a missing sentence.");

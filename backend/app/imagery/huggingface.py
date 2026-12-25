@@ -1,10 +1,10 @@
-"""FLUX.1-schnell through Hugging Face Inference Providers.
+"""Text-to-image through Hugging Face Inference Providers.
 
 Why the SDK rather than httpx, when every other outbound HTTP call in this
 codebase is hand-rolled: text-to-image is **not** served by Hugging Face's
 OpenAI-compatible ``/v1`` endpoint — that one is chat-only — and HF's own docs
-state that the raw request shape differs per inference provider (nscale,
-fal-ai, replicate, together all serve this model with different bodies), with
+state that the raw request shape differs per inference provider (fal-ai,
+replicate and wavespeed take different bodies), with
 the client libraries existing to normalise exactly that. Pinning one provider's
 private request shape here would break the day ``provider="auto"`` failed over,
 which is the day it is most needed. Same reasoning that puts ``anthropic``,
@@ -25,7 +25,7 @@ import logging
 from typing import Any, cast
 
 from app.imagery.base import ImageError, ImageRequest, RenderedImage
-from app.imagery.encode import WEBP_CONTENT_TYPE, encode_webp
+from app.imagery.encode import WEBP_CONTENT_TYPE, encode_webp, is_black
 
 logger = logging.getLogger(__name__)
 
@@ -50,9 +50,9 @@ class HuggingFaceImageClient:
         model: str,
         *,
         provider: str = "auto",
-        timeout: float = 120.0,
+        timeout: float = 60.0,
         steps: int = 4,
-        guidance_scale: float = 0.0,
+        guidance_scale: float | None = None,
     ) -> None:
         self._api_key = api_key
         self._model = model
@@ -69,13 +69,16 @@ class HuggingFaceImageClient:
         """Generate one image and return it encoded as WebP.
 
         Raises:
-            ImageError: any transport, HTTP, authorisation or decode failure,
+            ImageError: an all-black picture, or any transport, HTTP,
+                authorisation or decode failure,
                 with the provider's own message preserved — a 403 from a token
                 lacking the "Inference Providers" permission is the single most
                 likely first-run failure and reads nothing like a timeout.
         """
         image = await self._generate(request)
         data, width, height = await asyncio.to_thread(encode_webp, image)
+        if is_black(image):
+            raise ImageError(f"{self.model_id}: the picture came back all black")
         if (width, height) != (request.width, request.height):
             # Not fatal: the picture is fine, it is just not the shape asked
             # for, and the caller decides whether a mis-shaped cover is worth
@@ -117,7 +120,6 @@ class HuggingFaceImageClient:
             return await client.text_to_image(
                 request.prompt,
                 model=self._model,
-                negative_prompt=request.negative_prompt,
                 width=request.width,
                 height=request.height,
                 num_inference_steps=self._steps,

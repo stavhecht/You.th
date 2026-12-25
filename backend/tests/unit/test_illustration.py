@@ -9,16 +9,9 @@ wrong — no key, a 503, a render too big for the store, a bug in our own encode
 cause, never as a raised ``StageError``. The article is complete and citable
 without a picture; trading it for one is the wrong side of that bargain.
 
-**A generated picture must not become a claim.** The prompt is a locked
-template precisely so that it can be tested, and the tests below assert what
-must never appear in it: clinical settings, before-and-after framing, posed or
-transformed bodies — and the verdict, which is the one input that would make
-the picture an argument about the evidence.
-
-A person may appear, on the one path where the subject *is* an activity, and
-the tests split accordingly. Read ``_BANNED_EVERYWHERE`` first: it is the list
-that does not move, and the point of the split is that letting a body into a
-yoga photograph relaxed the body ban and nothing else.
+**A model proposes the scene, code decides whether it may be drawn.** What is
+tested is what ``refusal`` refuses, that the headline and the verdict are never handed to the
+model, and that a refused scene is never rendered.
 
 No database is needed. The image client is a bare duck-typed fake, the idiom
 ``test_no_evidence.py`` uses for the same job.
@@ -26,10 +19,8 @@ No database is needed. The image client is a bare duck-typed fake, the idiom
 
 from __future__ import annotations
 
+import asyncio
 import io
-import math
-import re
-from collections import Counter
 
 import pytest
 
@@ -39,32 +30,42 @@ from app.domain.contracts import (
     Illustration,
     SynthesisOutput,
 )
-from app.domain.enums import ImageFrame, Subject, Verdict
-from app.imagery.base import ImageError, ImageRequest, RenderedImage
+from app.domain.enums import ImageFrame, Verdict
+from app.imagery.base import MAX_RETRIES, ImageError, ImageRequest, RenderedImage
+from app.imagery.encode import fit_upload
 from app.imagery.prompt import (
+    ANGLES,
+    BLANK_PACKAGING,
     EXCLUSIONS,
-    EXCLUSIONS_WITH_PEOPLE,
-    NEGATIVE_PROMPT,
-    TREATMENT,
-    Motif,
-    build_alt_text,
-    build_prompt,
-    infer_motif_subject,
-    scrub_subject,
+    LIGHTS,
+    CoverScene,
+    compose,
+    own_prompt,
+    refusal,
+    write_cover_prompt,
 )
-from app.llm.base import TokenUsage
+from app.llm.base import LLMError, LLMResult, TokenUsage
 from app.pipeline.stages import PipelineContext, StageError, StageName
 from app.pipeline.steps.illustrate import IllustrateStage, IllustrationConfig
 from app.services.illustration import (
     fresh_seed,
     generate_illustration,
+    illustration_from_upload,
     seed_for_run,
 )
-from app.services.media import MEDIA_SRC_RE
+from app.services.media import MEDIA_SRC_RE, UnsupportedMediaError
 from tests.conftest import FakeMediaSession
 
 LEAD = (1216, 832)
 COVER = (864, 1152)
+#: How many calls "it kept failing" is: the first and its retries, for both frames.
+ALL_ATTEMPTS = set(range(1, 2 * (MAX_RETRIES + 1) + 1))
+
+
+@pytest.fixture(autouse=True)
+def _no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.imagery.prompt.retry_delay", lambda attempt: 0)
+    monkeypatch.setattr("app.services.illustration.retry_delay", lambda attempt: 0)
 
 
 def _webp(width: int = 8, height: int = 8, seed: int = 0) -> bytes:
@@ -114,6 +115,26 @@ class _FakeImageClient:
         )
 
 
+ROOT = "a gnarled dried ashwagandha root on a stone windowsill beside a clay cup"
+USAGE = TokenUsage(input_tokens=400, output_tokens=40)
+
+
+class _FakeWriter:
+    """Answers with the scripted scenes in order, then repeats the last one."""
+
+    def __init__(self, *answers: str | LLMError) -> None:
+        self._answers = list(answers) or [ROOT]
+        self.prompts: list[str] = []
+
+    async def structured(self, *, user: str, **_: object) -> LLMResult[CoverScene]:
+        self.prompts.append(user)
+        answer = self._answers[min(len(self.prompts), len(self._answers)) - 1]
+        if isinstance(answer, LLMError):
+            raise answer
+        output = CoverScene(scene=answer, colour="sage green")
+        return LLMResult(output=output, usage=USAGE, model="test/light")
+
+
 class _ExplodingImageClient:
     """Fails the test if it is ever called."""
 
@@ -124,14 +145,19 @@ class _ExplodingImageClient:
 
 
 def _config(
-    *, enabled: bool = True, max_bytes: int = 8 * 1024 * 1024, cover_from_lead: bool = False
+    *, enabled: bool = True, max_bytes: int = 8 * 1024 * 1024
 ):
     return IllustrationConfig(
         max_bytes=max_bytes,
         lead_size=LEAD,
         cover_size=COVER,
         enabled=enabled,
-        cover_from_lead=cover_from_lead,
+    )
+
+
+def _stage(client, writer=None, **config) -> IllustrateStage:
+    return IllustrateStage(
+        client, writer or _FakeWriter(), _config(**config), FakeMediaSession()
     )
 
 
@@ -160,7 +186,7 @@ def _context(product: str = "Ashwagandha KSM-66") -> PipelineContext:
 
 async def test_a_generated_pair_lands_in_the_context() -> None:
     client = _FakeImageClient()
-    result = await IllustrateStage(client, _config(), FakeMediaSession()).run(_context())
+    result = await _stage(client).run(_context())
 
     assert result.illustration is not None
     assert MEDIA_SRC_RE.match(result.illustration.lead.src)
@@ -175,13 +201,11 @@ async def test_the_two_frames_are_drawn_at_the_two_configured_shapes(
 ) -> None:
     """Landscape for the prose column, portrait for the tile — from one prompt.
 
-    Asserts what we control: both frames go out under the *same* prompt and the
-    same seed. It does not assert they come back looking alike — the provider
-    ignores the seed, and the two compositions genuinely differ. See
-    services/illustration.py.
+    It does not assert they come back looking alike: one seed at two sizes is
+    two compositions. See services/illustration.py.
     """
     client = _FakeImageClient()
-    await IllustrateStage(client, _config(), FakeMediaSession()).run(_context())
+    await _stage(client).run(_context())
 
     lead, cover = client.requests
     assert (lead.width, lead.height) == LEAD
@@ -195,8 +219,8 @@ async def test_the_two_frames_are_drawn_at_the_two_configured_shapes(
 
 async def test_the_pair_is_atomic() -> None:
     """A cover with no lead is the one state derive_card cannot reason about."""
-    # The cover fails on the first attempt (request 2) and on the retry (4).
-    stage = IllustrateStage(_FakeImageClient(fail_on={2, 4}), _config(), FakeMediaSession())
+    # The lead is request 1; the cover fails on its first attempt and every retry.
+    stage = _stage(_FakeImageClient(fail_on={2, 3, 4, 5}))
     result = await stage.run(_context())
 
     assert result.illustration is None
@@ -208,50 +232,46 @@ async def test_the_pair_is_atomic() -> None:
 
 async def test_the_run_survives_a_failed_generation() -> None:
     """The central promise of this stage."""
-    stage = IllustrateStage(_FakeImageClient(fail_on={1, 2}), _config(), FakeMediaSession())
+    stage = _stage(_FakeImageClient(fail_on=ALL_ATTEMPTS))
 
     result = await stage.run(_context())  # must not raise
 
     assert result.illustration is None
     assert result.metrics["illustrate"]["cause"] == "provider_error"
     assert "503" in result.metrics["illustrate"]["detail"]
-    assert result.metrics["illustrate"]["attempts"] == 2
 
 
-async def test_a_failed_render_is_retried_once() -> None:
+async def test_one_picture_failing_for_good_stops_the_other() -> None:
+    """Its retries would be billed for a pair nobody gets."""
+
+    class TileIsSlow(_FakeImageClient):
+        async def render(self, request: ImageRequest) -> RenderedImage:
+            self.requests.append(request)
+            if request.width < request.height:
+                await asyncio.sleep(0.02)
+            raise ImageError("provider returned 503")
+
+    client = TileIsSlow()
+    await _stage(client).run(_context())
+    answered = len(client.requests)
+    await asyncio.sleep(0.1)
+    assert len(client.requests) == answered
+
+
+async def test_a_failed_render_is_retried_on_its_own() -> None:
     """A cold provider's first 503 should cost a retry, not the picture."""
     client = _FakeImageClient(fail_on=1)
-    result = await IllustrateStage(client, _config(), FakeMediaSession()).run(_context())
+    result = await _stage(client).run(_context())
 
     assert result.illustration is not None
-    assert result.metrics["illustrate"]["attempts"] == 2
     assert len(client.requests) == 3  # the failed lead, then lead and cover
-
-
-async def test_crop_mode_bills_one_render_and_cuts_the_cover_from_the_lead() -> None:
-    """IMAGE_COVER_MODE=crop: one landscape render, the portrait cover cropped out."""
-    client = _FakeImageClient()
-    stage = IllustrateStage(client, _config(cover_from_lead=True), FakeMediaSession())
-    result = await stage.run(_context())
-
-    assert len(client.requests) == 1
-    assert (client.requests[0].width, client.requests[0].height) == LEAD
-    assert result.illustration is not None
-    cover = result.illustration.cover
-    # The cover's shape is read off the cropped bytes: 3:4, like the tile.
-    assert abs(cover.width / cover.height - COVER[0] / COVER[1]) < 0.02
-    assert cover.src != result.illustration.lead.src
-    assert result.metrics["illustrate"]["renders"] == 1
 
 
 async def test_a_revision_pass_keeps_the_pictures_already_drawn() -> None:
     """VALIDATE -> SYNTHESIZE comes back through ILLUSTRATE; it must not re-bill."""
-    first = await IllustrateStage(_FakeImageClient(), _config(), FakeMediaSession()).run(
-        _context()
-    )
-    again = await IllustrateStage(
-        _ExplodingImageClient(), _config(), FakeMediaSession()
-    ).run(first.model_copy(update={"revise_round": 1}))
+    first = await _stage(_FakeImageClient()).run(_context())
+    revised = first.model_copy(update={"revise_round": 1})
+    again = await _stage(_ExplodingImageClient()).run(revised)
 
     assert again.illustration == first.illustration
     assert again.metrics["illustrate"]["cause"] == "kept_from_first_draft"
@@ -260,22 +280,18 @@ async def test_a_revision_pass_keeps_the_pictures_already_drawn() -> None:
 async def test_an_absent_client_records_why_rather_than_going_quiet(
 ) -> None:
     """"No key" and "switched off" are the same blank tile, different problems."""
-    no_key = await IllustrateStage(None, _config(), FakeMediaSession()).run(_context())
+    no_key = await _stage(None).run(_context())
     assert no_key.illustration is None
     assert no_key.metrics["illustrate"]["cause"] == "not_configured"
 
-    off = await IllustrateStage(
-        None, _config(enabled=False), FakeMediaSession()
-    ).run(_context())
+    off = await _stage(None, enabled=False).run(_context())
     assert off.metrics["illustrate"]["cause"] == "disabled"
 
 
 async def test_a_render_too_large_for_the_store_is_recorded_not_raised(
 ) -> None:
     """store_image has no size gate; services/illustration.py is the only one."""
-    stage = IllustrateStage(
-        _FakeImageClient(oversized=True), _config(max_bytes=512), FakeMediaSession()
-    )
+    stage = _stage(_FakeImageClient(oversized=True), max_bytes=512)
     result = await stage.run(_context())
 
     assert result.illustration is None
@@ -287,34 +303,22 @@ async def test_a_missing_draft_is_still_a_stage_error() -> None:
     """The one exception: that means SYNTHESIZE did not run, not that an image failed."""
     ctx = PipelineContext(run_id="run-1", topic="anything")
     with pytest.raises(StageError):
-        await IllustrateStage(_FakeImageClient(), _config(), FakeMediaSession()).run(ctx)
+        await _stage(_FakeImageClient()).run(ctx)
 
 
-async def test_illustration_spends_no_entry_in_the_token_ledger(
-) -> None:
-    """Images are outside the ledger, like embeddings.
+async def test_the_scene_call_is_in_the_token_ledger_and_the_renders_are_not() -> None:
+    """A render has no tokens; pricing one on four zeros would call it free."""
+    result = await _stage(_FakeImageClient()).run(_context())
 
-    A model id recorded against four zero token counts would price a paid call
-    as free — the exact mistake ``llm/pricing.py`` refuses to make.
-    """
-    result = await IllustrateStage(
-        _FakeImageClient(), _config(), FakeMediaSession()
-    ).run(_context())
-
-    assert str(StageName.ILLUSTRATE) not in result.usage_by_stage
-    assert result.usage == TokenUsage()
+    spent = result.usage_by_stage[str(StageName.ILLUSTRATE)]
+    assert (spent.model, spent.usage) == ("test/light", USAGE)
 
 
 # --- seeds ------------------------------------------------------------------
 
 
 def test_the_seed_is_stable_across_attempts_of_one_run() -> None:
-    """Our half of "a requeued draft redraws the same picture".
-
-    The function is deterministic; whether it has any effect is the provider's
-    choice, and the current one ignores seeds. Pinned anyway, because the day
-    IMAGE_INFERENCE_PROVIDER points at fal-ai or replicate this starts to bite.
-    """
+    """Our half of "a requeued draft redraws the same picture"."""
     assert seed_for_run("run-abc") == seed_for_run("run-abc")
     assert seed_for_run("run-abc") != seed_for_run("run-def")
 
@@ -324,355 +328,356 @@ def test_regenerating_rolls_a_new_seed() -> None:
     assert len({fresh_seed() for _ in range(20)}) > 1
 
 
-# --- the content rules ------------------------------------------------------
+# --- what may be drawn -------------------------------------------------------
 
-#: Never allowed on the still-life path, which is every subject that is a thing
-#: you take rather than a thing you do.
-_BANNED_IN_PROMPT = (
-    "person",
-    "people",
-    "human",
-    "face",
-    "hand",
-    "body",
-    "patient",
-    "doctor",
-    "nurse",
-    "clinic",
-    "hospital",
-    "laborator",
-    "before and after",
-    "chart",
-    "graph",
+
+@pytest.mark.parametrize(
+    "scene",
+    [
+        "a plain silver ring on a linen pillow",
+        "a ring on a bedside table",
+        "a wooden nightstand with ring and lamp",
+        "a plastic wedding ring on a cloth",
+        "a silicone engagement ring on a cloth",
+        "a smart gold ring on a cloth",
+        "a pearl necklace beside a cup of tea",
+        "a mug with a logo beside a bowl of oats",
+        "a branded tub of creatine on a gym bench",
+        "a chalkboard with lettering above a market stall",
+        "a chalkboard menu above a stall of fresh ginger",
+        "an open magazine beside a cup of green tea",
+    ],
 )
+def test_text_brands_and_jewellery_are_refused(scene: str) -> None:
+    assert "not allowed" in (refusal(scene, []) or "")
 
-#: Never allowed on **either** path. These are the claim-shaped ones: a body in
-#: frame was only ever a proxy for them, so allowing the body must not relax a
-#: single entry here. Whatever is dropped from ``_BANNED_IN_PROMPT`` for the
-#: people path has to be a body word and nothing else.
-_BANNED_EVERYWHERE = (
-    "patient",
-    "doctor",
-    "nurse",
-    "clinic",
-    "hospital",
-    "laborator",
-    "before and after",
-    "chart",
-    "graph",
+
+@pytest.mark.parametrize(
+    "scene",
+    [
+        # Text, brands and jewellery are the only banned content (the owner, 2026-12-25).
+        "a doctor holding a bowl of ashwagandha root",
+        "a heap of capsules beside a glass jar",
+        "a woman resting beside a bowl of almonds",
+        "a smartphone on a nightstand beside a lamp",
+        # Words that only contain a banned one.
+        "an unlabelled jar and a textured linen pillow",
+        "a designer lamp beside an assigned seat",
+        "a spring garden with a string of lights",
+        # A ring that is no jewellery.
+        "a smart ring on its charger beside a glass of water",
+        "a pair of wooden gymnastic rings hanging in a bright gym",
+        "a grey silicone fitness bracelet beside a towel",
+        "crisp onion rings on a plate beside a lemon",
+    ],
 )
-
-#: Never allowed on the people path either — the specific forms in which a
-#: person in a wellness image states a result.
-_BANNED_WITH_PEOPLE = (
-    "bodybuilder",
-    "fitness model",
-    "six-pack",
-    "bare torso",
-    "weight loss",
-    "stock photo",
-)
-
-_OBJECT_PRODUCTS = [
-    "Ashwagandha KSM-66",
-    "Dr. Klein's Focus Blend",
-    "NeuroGlow Ultra Advanced Daily Cognitive Support Complex",
-    "Red light therapy panel",
-    "Retinol cream",
-]
-
-#: Activities, so the people path is open for them.
-_PEOPLE_PRODUCTS = [
-    "Cold plunge",
-    "Hot yoga",
-    "Intermittent fasting",
-    "Resistance training",
-]
+def test_everything_else_is_allowed(scene: str) -> None:
+    assert refusal(scene, []) is None
 
 
-@pytest.mark.parametrize("product", _OBJECT_PRODUCTS)
-def test_the_prompt_never_asks_for_a_person_or_a_clinic(product: str) -> None:
-    """The content-safety test, on the still-life path.
+async def test_a_package_says_the_type_of_product_or_nothing() -> None:
+    """A label is optional (the owner, 2026-12-25). Told nothing, FLUX wrote ZIM OXIDE."""
+    tube = "a small white tube on a bathroom counter, beside a folded towel"
+    for label in ("", "SPF 50+", "logo", "hyaluronic acid serum"):
+        blank = compose(CoverScene(scene=tube, colour="mint", label=label), [], 0).text
+        assert BLANK_PACKAGING in blank and "only the text" not in blank
+    for written in ("a jar with a handwritten label", 'a tube that says "sunscreen"'):
+        assert "label" in (refusal(written, []) or "")
+        assert BLANK_PACKAGING not in own_prompt(written).text
+    for blank in (
+        "a bottle with a blank label",
+        "a bottle without labels beside a woman's towel",
+        "a bottle with no visible label",
+        "a bottle with an empty white label",
+        "a label-free bottle",
+    ):
+        assert refusal(blank, []) is None
+        assert BLANK_PACKAGING in own_prompt(blank).text
 
-    A picture of someone looking healthier beside a supplement is an efficacy
-    claim no citation backs, made in the register readers do not read
-    critically. Every banned term must appear only as an exclusion.
-    """
-    prompt, negative = build_prompt(product)
-    positive_scene = prompt.replace(EXCLUSIONS, "").lower()
-
-    for term in _BANNED_IN_PROMPT:
-        # Anchored at a word start, so "graph" does not fire on "photograph"
-        # while "laborator" still catches "laboratory". Unanchored substrings
-        # would make this test unmaintainable and, worse, quietly weakened.
-        pattern = rf"\b{re.escape(term)}"
-        assert not re.search(pattern, positive_scene), f"{term!r} reached the prompt"
-        assert re.search(pattern, negative.lower()), (
-            f"{term!r} missing from the negative prompt"
-        )
-
-
-@pytest.mark.parametrize("product", _PEOPLE_PRODUCTS)
-def test_the_people_path_still_refuses_every_claim_shaped_thing(
-    product: str,
-) -> None:
-    """Allowing a body must relax the body ban and nothing else.
-
-    A protocol is an activity, so someone mid-stretch depicts the subject. A
-    clinic, a before-and-after pair or a posed physique depicts a *result*, and
-    those were never about whether a person was in the frame — which is why
-    every one of them has to survive the change that let the person in.
-    """
-    prompt, negative = build_prompt(product)
-    positive_scene = prompt.replace(EXCLUSIONS_WITH_PEOPLE, "").lower()
-
-    for term in _BANNED_EVERYWHERE + _BANNED_WITH_PEOPLE:
-        pattern = rf"\b{re.escape(term)}"
-        assert not re.search(pattern, positive_scene), f"{term!r} reached the prompt"
-        assert re.search(pattern, negative.lower()), (
-            f"{term!r} missing from the negative prompt"
-        )
+    drawn = compose(CoverScene(scene=tube, colour="mint", label="sunscreen"), [], 0).text
+    assert 'only the text "SUNSCREEN"' in drawn and EXCLUSIONS not in drawn
+    bowl = "a wide bowl of oats on a wooden table, beside a jug of milk"
+    unpackaged = CoverScene(scene=bowl, colour="mint", label="oats")
+    assert EXCLUSIONS in compose(unpackaged, [], 0).text
 
 
-def test_only_an_activity_opens_the_people_path() -> None:
-    """The gate is the motif, not a global setting.
+async def test_a_reviewer_says_what_a_label_reads() -> None:
+    own = own_prompt('a tube of cream with a label that says "sunscreen"').text
+    assert EXCLUSIONS not in own and '"sunscreen"' in own
+    unlabelled = own_prompt("a green bottle beside a towel").text
+    assert BLANK_PACKAGING in unlabelled
 
-    A body beside a jar, a bowl or a tube can only be read as the result of
-    taking what is in it — which is the efficacy claim. Nothing in frame is
-    doing anything, so there is nothing else for the person to be depicting.
-    """
-    for product in _OBJECT_PRODUCTS:
-        prompt, negative = build_prompt(product)
-        assert EXCLUSIONS in prompt, f"{product} should be a still life"
-        assert "person" in negative
-
-    for product in _PEOPLE_PRODUCTS:
-        prompt, _ = build_prompt(product)
-        assert EXCLUSIONS_WITH_PEOPLE in prompt, f"{product} should allow a person"
+    writer = _FakeWriter()
+    await _write(writer, "Ashwagandha", [own, unlabelled])
+    assert "- a tube of cream" in writer.prompts[0]
+    assert "- a green bottle" in writer.prompts[0]
 
 
-def test_a_person_needs_a_confident_signal_not_a_topic_word() -> None:
-    """Topics name outcomes, and the outcome words are protocol words.
+async def test_a_smart_ring_is_drawn_as_a_gadget_and_never_as_jewellery() -> None:
+    """Unnamed, FLUX draws a wedding ring; "smart ring" alone was one in 2 of 3."""
+    on_charger = "a smart ring on a round charging dock, beside a glass of water"
+    writer = _FakeWriter("a ring on a wooden nightstand, beside a glass of water", on_charger)
+    prompt = await _write(writer, "Smart ring", [])
+    assert "a smart ring" in writer.prompts[1], "told how to name it"
+    assert "a matte black plastic smart ring on a round" in prompt.text
+    assert "jewel" not in prompt.text.lower()
 
-    "magnesium for sleep" matches ``sleep``. Inferring the motif from the topic
-    and then drawing a person would put a body in a supplement article — the
-    exact picture the whole module refuses. So only a match against `product`
-    itself opens the gate; the fallback tier draws objects, which is always
-    safe.
-    """
-    from app.imagery.prompt import _MOTIFS
+    for asked, drawn in (
+        ("a smart ring", "a matte black plastic smart ring"),
+        ("a matte black smart ring", "a matte black plastic smart ring"),
+        ("a white smart ring", "a white plastic smart ring"),
+        ("a white plastic smart ring", "a white plastic smart ring"),
+        ("a silver titanium smart ring", "a light grey plastic smart ring"),
+    ):
+        assert f"of {drawn} on a towel" in own_prompt(f"{asked} on a towel").text
 
-    prompt, negative = build_prompt("!!!", fallback="magnesium for sleep")
 
-    assert any(m in prompt for m in _MOTIFS[Motif.PROTOCOL]), (
-        "still the protocol motif"
+def test_a_scene_too_close_to_the_feed_is_refused() -> None:
+    """The two that read as one picture in the 2026-12-25 trial, and two that did not."""
+    almonds = (
+        "a small bowl of whole almonds and a few orange slices on a wooden table "
+        "beside a folded linen napkin"
     )
-    assert EXCLUSIONS in prompt, "but drawn as objects, with no body in frame"
-    assert "person" in negative
+    lentils = (
+        "a small ceramic bowl of dark lentils and a few whole chickpeas on a wooden "
+        "table beside a folded linen napkin"
+    )
+    jar = (
+        "a small glass jar of dried ashwagandha root pieces on a stone windowsill "
+        "beside a folded linen napkin"
+    )
+    bowl = (
+        "a small ceramic bowl of dried ashwagandha root pieces on a wooden table "
+        "beside a linen cloth"
+    )
+    assert "too close" in (refusal(lentils, [almonds]) or "")
+    assert refusal(jar, [bowl]) is None
 
 
-@pytest.mark.parametrize("product", _OBJECT_PRODUCTS + _PEOPLE_PRODUCTS)
-def test_the_exclusions_ride_in_the_positive_prompt(product: str) -> None:
-    """FLUX.1-schnell is guidance-distilled, so the negative channel is a no-op.
-
-    The positive prompt is what actually enforces the content rules. If someone
-    "tidies up" by moving the exclusions into ``negative_prompt`` only, this
-    fails — which is the entire point of asserting it.
-    """
-    prompt, _ = build_prompt(product)
-    assert EXCLUSIONS in prompt or EXCLUSIONS_WITH_PEOPLE in prompt
-    assert TREATMENT in prompt
+def test_a_reviewers_short_scene_does_not_block_every_later_one() -> None:
+    almonds = "a glass dish of whole almonds on a stone ledge beside a sprig of thyme"
+    assert refusal(almonds, ["almonds"]) is None
+    assert "too close" in (refusal(almonds, [almonds]) or "")
 
 
-def test_the_verdict_and_the_headline_never_reach_the_prompt() -> None:
-    """An illustration must not depict a conclusion a human has not approved yet.
-
-    ``build_prompt`` takes neither, and this test exists to fail loudly if a
-    future signature adds one back as an "improvement".
-    """
-    import inspect
-
-    parameters = set(inspect.signature(build_prompt).parameters)
-    assert "headline" not in parameters
-    assert "verdict" not in parameters
-
-    prompt, _ = build_prompt("Ashwagandha KSM-66", fallback="ashwagandha for stress")
-    for word in ("weak", "supported", "mixed", "no evidence", "cortisol"):
-        assert word not in prompt.lower()
-
-
-def test_a_category_that_settles_the_objects_beats_the_inferred_one() -> None:
-    """Regenerate passes a reviewer's category; where it names the props, it wins.
-
-    Asserted against the motif's whole tuple rather than one sentence: the
-    property under test is *which motif was chosen*, and pinning a single
-    phrasing would make adding a motif variant look like a regression.
-    """
-    from app.imagery.prompt import _MOTIFS, _PEOPLE_MOTIFS
-
-    inferred, _ = build_prompt("Cold plunge")           # -> protocol, by keyword
-    explicit, _ = build_prompt("Cold plunge", subject=Subject.NUTRITION)
-
-    assert any(m in inferred for m in _PEOPLE_MOTIFS[Motif.PROTOCOL])
-    assert any(m in explicit for m in _MOTIFS[Motif.FOOD])
-
-
-@pytest.mark.parametrize(
-    "subject", [s for s in Subject if s not in (Subject.SUPPLEMENTS, Subject.NUTRITION)]
-)
-def test_an_area_category_leaves_the_motif_to_the_product(subject: Subject) -> None:
-    """Categories like Fitness or Sleep and recovery span motifs.
-
-    A sleep article may be about melatonin or a bedtime routine, so these
-    categories must not pick the props — the product still does. Nor may any
-    of them open the people path by itself: a jar of creatine filed under
-    Fitness is still a still life.
-    """
-    for product in ("Creatine monohydrate", "Hot yoga"):
-        assert build_prompt(product, subject=subject, seed=7) == build_prompt(
-            product, seed=7
-        )
-        assert build_alt_text(product, subject=subject) == build_alt_text(product)
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("Creatine monohydrate", Motif.SUPPLEMENT),
-        ("hot yoga", Motif.PROTOCOL),
-        # "panel" is a device word and is checked before "therapy" is reached.
-        ("red light therapy panel", Motif.DEVICE),
-        ("retinol cream", Motif.TOPICAL),
-        ("lemon juice", Motif.FOOD),
-        ("a thing nobody has heard of", None),
-    ],
-)
-def test_the_motif_is_inferred_from_text_when_no_one_has_classified_it(
-    text: str, expected: Motif | None
-) -> None:
-    """Picks which objects to photograph. Never a classification — see _MOTIF_HINTS.
-
-    `subject` is reviewer-set and stays that way; this only chooses a still
-    life, is never shown to a reader, and is never written to the column.
-    """
-    assert infer_motif_subject(text) is expected
-
-
-@pytest.mark.parametrize(
-    ("product", "topic", "expected"),
-    [
-        # All four resolved to `protocol` — a towel, a glass of water and a
-        # timer for a supplement article — while the hints were searched over
-        # product, topic and ingredients concatenated. Topics name the
-        # *outcome*, and the outcome words are protocol words.
-        ("Magnesium glycinate", "magnesium for sleep quality", Motif.SUPPLEMENT),
-        ("Melatonin", "melatonin for sleep", Motif.SUPPLEMENT),
-        ("Whey protein", "protein for muscle after exercise", Motif.SUPPLEMENT),
-        ("Electrolyte powder", "water intake and hydration", Motif.SUPPLEMENT),
-        # And the tiering must not break the cases that were already right.
-        ("Cold plunge", "cold water immersion", Motif.PROTOCOL),
-        ("Red light panel", "red light therapy for skin", Motif.DEVICE),
-        # Only when the product says nothing does the topic get a vote.
-        ("!!!", "magnesium for sleep", Motif.PROTOCOL),
-    ],
-)
-def test_the_product_outranks_the_topic_when_choosing_a_motif(
-    product: str, topic: str, expected: Motif
-) -> None:
-    """Precedence is by field first — see ``_MOTIF_HINTS``.
-
-    Within-list order cannot fix what a joined haystack breaks: ``SUPPLEMENT``
-    is last and ``PROTOCOL`` holds ``sleep``, ``exercise`` and ``training``, so
-    a low-precision hint in an early list beat a high-precision hint in a late
-    one. Since topics routinely name an outcome, that was the common path for
-    supplements rather than an edge case.
-    """
-    assert infer_motif_subject(product, topic) is expected
-
-
-def test_an_unrecognised_subject_still_gets_objects_of_its_own() -> None:
-    """The old default named no objects and drew pills for everything.
-
-    Checked at every motif variant, because the fallback is four templates now
-    and one of them silently losing the noun is exactly the regression that
-    would bring the pills back.
-    """
-    from app.imagery.prompt import _MOTIF_RADIX, _MOTIF_STRIDE
-
-    for variant in range(_MOTIF_RADIX):
-        prompt, _ = build_prompt(
-            "a thing nobody has heard of", seed=variant * _MOTIF_STRIDE
-        )
-        assert "a thing nobody has heard of" in prompt
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("Ashwagandha KSM-66", "Ashwagandha KSM-66"),
-        ("  omega-3  ", "omega-3"),
-        # A second clause is how a free-text product would steer the render.
-        ("creatine, photo of a smiling doctor", "creatine photo of a smiling doctor"),
-        ("vitamin D3 / K2", "vitamin D3 K2"),
-        ("!!!", ""),
-    ],
-)
-def test_the_subject_noun_is_scrubbed_to_a_plain_phrase(raw: str, expected: str) -> None:
-    assert scrub_subject(raw) == expected
-
-
-def test_a_product_that_scrubs_away_falls_back_to_the_topic() -> None:
-    prompt, _ = build_prompt("!!!", fallback="magnesium for sleep")
-    assert "magnesium for sleep" in prompt
-
-
-def test_the_alt_text_says_the_picture_is_generated_and_decorative() -> None:
-    """A reader who cannot see it has no other way to know it depicts no finding."""
-    alt = build_alt_text("Ashwagandha KSM-66", "ashwagandha for stress")
-    assert "Ashwagandha KSM-66" in alt
-    assert "generated" in alt.lower()
-    assert "no research finding" in alt.lower()
-
-
-def test_the_negative_prompt_is_sent_even_though_it_is_near_a_no_op() -> None:
-    """Belt and braces for a future model or guidance setting where it bites."""
-    _, negative = build_prompt("Creatine")
-    assert negative == NEGATIVE_PROMPT
-    assert "person" in negative
-
-
-# --- the shared seam --------------------------------------------------------
-
-
-async def test_the_console_and_the_pipeline_share_one_generator(
-) -> None:
-    """`generate_illustration` is what both call; a second copy would drift."""
+async def test_the_headline_and_the_verdict_never_reach_the_writer() -> None:
+    """A picture must not argue a conclusion no human has approved yet."""
+    writer = _FakeWriter()
     client = _FakeImageClient()
-    illustration = await generate_illustration(
+    await _stage(client, writer).run(_context())
+
+    for text in (writer.prompts[0], client.requests[0].prompt):
+        for word in ("cortisol", "weak", "does not lower", "one small trial"):
+            assert word not in text.lower()
+
+
+async def _write(writer: _FakeWriter, product: str, used: list[str], seed: int = 0):
+    return await write_cover_prompt(
+        writer, product=product, topic=f"{product} for health", used=used, seed=seed
+    )
+
+
+async def test_a_refused_scene_is_sent_back_with_the_reason() -> None:
+    """The local model runs at temperature 0: an unchanged prompt repeats itself."""
+    writer = _FakeWriter("a branded paper pouch of dried ashwagandha root pieces", ROOT)
+    prompt = await _write(writer, "Ashwagandha", [])
+
+    assert ROOT in prompt.text and ROOT in prompt.alt
+    assert '"branded"' in writer.prompts[1]
+
+
+async def test_a_subject_with_a_cover_is_asked_for_another_kind_of_view() -> None:
+    """Told only "something different", the model redrew the same bowl of root."""
+    asked = []
+    used: list[str] = []
+    shrub = "a flowering ashwagandha shrub between stones, in a walled garden"
+    for scene in (ROOT, shrub):
+        writer = _FakeWriter(scene)
+        used.append((await _write(writer, "Ashwagandha", used)).text)
+        asked.append(writer.prompts[0].partition("This time show ")[2])
+    writer = _FakeWriter(ROOT, "a steaming mug of milk with a cinnamon stick, on a shelf")
+    await _write(writer, "Ashwagandha", used)
+    asked += [prompt.partition("This time show ")[2] for prompt in writer.prompts]
+
+    assert asked[0] == "", "a first cover shows the thing itself"
+    assert len(set(asked)) == 4, "each cover and each refusal moves the view on"
+
+
+async def test_a_failed_call_is_retried_three_times_then_there_is_no_picture() -> None:
+    writer = _FakeWriter(LLMError("connection refused", retryable=True))
+    client = _FakeImageClient()
+    result = await _stage(client, writer).run(_context())
+
+    assert len(writer.prompts) == 1 + 3
+    assert client.requests == [], "no scene, so nothing may be billed"
+    assert result.illustration is None
+    assert "connection refused" in result.metrics["illustrate"]["detail"]
+
+
+async def test_articles_on_one_topic_get_different_pictures() -> None:
+    """The point of all this: the writer sees the feed, and angle and light rotate."""
+    scenes = [
+        "a gnarled ashwagandha root lying whole on a grey slate tile near a clay cup",
+        "a flowering green shrub with orange berries growing beside a garden wall",
+        "a steaming mug of milky spiced drink on a park bench next to a wool scarf",
+        "a market stall sack filled with pale chopped roots under a striped awning",
+    ]
+    used: list[str] = []
+    for scene in scenes:
+        writer = _FakeWriter(scene)
+        used.append((await _write(writer, "Ashwagandha", used)).text)
+        assert all(earlier in writer.prompts[0] for earlier in scenes[: len(used) - 1])
+
+    for options in (ANGLES, LIGHTS):
+        assert len({o for o in options for p in used if o in p}) == len(scenes)
+
+
+async def test_the_exclusions_ride_in_the_prompt() -> None:
+    root = await _write(_FakeWriter(), "Ashwagandha", [])
+    assert EXCLUSIONS in root.text
+
+
+async def test_a_nutrient_comes_with_foods_that_contain_it() -> None:
+    """Unprompted, the model drew vitamin D as almonds and oranges."""
+    writer = _FakeWriter()
+    await _write(writer, "Vitamin D", [])
+    assert "salmon" in writer.prompts[0]
+
+
+@pytest.mark.parametrize(
+    ("product", "listed"),
+    [
+        ("Vitamin D3", True),
+        ("Antioxidants", True),
+        ("Omega-3", True),
+        ("Vitamin deficiency", False),
+        ("Ironman training", False),
+    ],
+)
+async def test_the_food_list_matches_whole_names(product: str, listed: bool) -> None:
+    writer = _FakeWriter()
+    await _write(writer, product, [])
+    assert ("known for:" in writer.prompts[0]) is listed
+
+
+async def test_a_nutrients_covers_are_counted_by_its_foods() -> None:
+    """They never name it, so two of five vitamin D covers were egg yolks and sardines."""
+    first = _FakeWriter("a cracked egg yolk in a white bowl, on a pale stone counter")
+    used = [(await _write(first, "Vitamin D", [])).text]
+    writer = _FakeWriter("a fishing boat tied to a wooden pier, beside a coil of rope")
+    await _write(writer, "Vitamin D", used)
+    assert "This time show" in writer.prompts[0]
+
+
+async def test_a_reviewers_own_scene_is_drawn_as_written_and_joins_the_feed() -> None:
+    client = _FakeImageClient()
+    made = await generate_illustration(
         client,
-        product="Creatine monohydrate",
-        topic="creatine for strength",
-        subject=Subject.SUPPLEMENTS,
+        None,
+        product="Magnesium",
+        own_scene="Pumpkin seeds in a blue bowl. Seen from above.",
+        lead_size=LEAD,
+        cover_size=COVER,
+        session=FakeMediaSession(),
+        max_bytes=10**6,
+        seed=1,
+    )
+    assert "Pumpkin seeds in a blue bowl Seen from above" in client.requests[0].prompt
+    assert EXCLUSIONS in client.requests[0].prompt
+
+    writer = _FakeWriter()
+    await _write(writer, "Ashwagandha", [made.lead.prompt])
+    assert "- Pumpkin seeds in a blue bowl" in writer.prompts[0]
+
+
+async def test_a_prompt_from_the_old_builder_is_not_read_as_a_scene() -> None:
+    writer = _FakeWriter()
+    await _write(writer, "Ashwagandha", ["Still life of iron: loose capsules. Flat-lay."])
+    assert "(none yet)" in writer.prompts[0]
+
+
+async def test_the_alt_text_says_the_picture_is_generated_and_decorative() -> None:
+    alt = (await _write(_FakeWriter(), "Ashwagandha", [])).alt
+    assert "generated" in alt and "no research finding" in alt
+
+
+# --- the reviewer's own picture ----------------------------------------------
+
+
+def _photo(width: int, height: int, orientation: int | None = None) -> bytes:
+    from PIL import Image
+
+    image = Image.new("RGB", (width, height), "red")
+    image.paste("blue", (0, height // 2, width, height))
+    exif = Image.Exif()
+    if orientation:
+        exif[0x0112] = orientation
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", exif=exif)
+    return buffer.getvalue()
+
+
+async def test_an_upload_is_cropped_to_both_shapes() -> None:
+    made = await illustration_from_upload(
+        _photo(3000, 1000),
+        alt="a jar",
         lead_size=LEAD,
         cover_size=COVER,
         session=FakeMediaSession(),
         max_bytes=8 * 1024 * 1024,
-        seed=1234,
     )
+    assert (made.lead.width, made.lead.height) == LEAD
+    assert (made.cover.width, made.cover.height) == COVER
+    assert MEDIA_SRC_RE.match(made.lead.src) and MEDIA_SRC_RE.match(made.cover.src)
+    assert (made.lead.model, made.lead.alt) == ("upload", "a jar")
 
-    assert illustration.lead.seed == illustration.cover.seed == 1234
-    assert illustration.lead.alt == illustration.cover.alt
-    from app.imagery.prompt import _MOTIFS
 
-    assert illustration.lead.prompt.startswith(
-        "Still life of Creatine monohydrate:"
-    ), "the noun leads the sentence"
-    assert any(
-        m in illustration.lead.prompt for m in _MOTIFS[Motif.SUPPLEMENT]
-    ), "a classified article should get the supplement motif"
-    assert illustration.cover.prompt == illustration.lead.prompt, (
-        "drawn together means drawn from one prompt"
-    )
+def test_a_picture_too_small_to_fill_the_frames_is_refused() -> None:
+    fit_upload(_photo(608, 576), [LEAD, COVER])  # exactly twice too small is the limit
+    with pytest.raises(ImageError, match=r"120x90 pixels.*at least 608x576"):
+        fit_upload(_photo(120, 90), [LEAD, COVER])
+
+
+def test_a_see_through_background_becomes_white() -> None:
+    from PIL import Image
+
+    cutout = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    cutout.paste("red", (100, 100, 200, 200))
+    buffer = io.BytesIO()
+    cutout.save(buffer, format="PNG")
+    [frame] = fit_upload(buffer.getvalue(), [(150, 150)])
+    with Image.open(io.BytesIO(frame.data)) as shown:
+        assert min(shown.getpixel((5, 5))) > 245
+        assert shown.getpixel((75, 75))[0] > 200 > shown.getpixel((75, 75))[1]
+
+
+def test_a_sideways_phone_photo_is_turned_upright() -> None:
+    from PIL import Image
+
+    # Orientation 6: stored rotated, shown turned 90 degrees clockwise.
+    [frame] = fit_upload(_photo(400, 400, orientation=6), [(160, 160)])
+    with Image.open(io.BytesIO(frame.data)) as shown:
+        left, right = shown.getpixel((20, 80)), shown.getpixel((140, 80))
+        assert not shown.getexif(), "the metadata, GPS included, must not survive"
+    assert left[2] > left[0] and right[0] > right[2]
+
+
+@pytest.mark.parametrize(
+    ("data", "error"),
+    [
+        (b"<svg onload=alert(1)>", UnsupportedMediaError),
+        (b"\xff\xd8\xffnot a jpeg", ImageError),
+    ],
+)
+async def test_an_upload_that_is_not_a_picture_is_refused(
+    data: bytes, error: type[Exception]
+) -> None:
+    session = FakeMediaSession()
+    with pytest.raises(error):
+        await illustration_from_upload(
+            data, alt="", lead_size=LEAD, cover_size=COVER, session=session, max_bytes=10**6
+        )
+    assert session.inserted == 0
 
 
 # --- where the stage sits ---------------------------------------------------
@@ -748,279 +753,6 @@ async def test_the_budget_counts_renders_so_one_frame_costs_half_of_two() -> Non
     assert await throttle.retry_after("reviewer-1") is not None
 
 
-# --- the dynamic half of the prompt -----------------------------------------
-#
-# The first version of this module locked everything but the subject noun —
-# three words in eighty — and produced a feed where every article was white
-# pills on warm beige. These pin the fix: treatment fixed, composition free.
-
-
-def test_the_seed_moves_the_composition() -> None:
-    """Different seeds must compose differently, or the feed is one photograph.
-
-    This is the axis the *provider's* seed cannot supply — it ignores seeding
-    entirely, and those identical-looking renders already came from different
-    noise. Variety has to be in the prompt.
-    """
-    prompts = {build_prompt("Creatine", seed=s)[0] for s in range(40)}
-
-    assert len(prompts) > 15, "the seed barely moves the prompt"
-
-
-def test_the_axes_do_not_advance_in_lockstep() -> None:
-    """Mixed radix, so 500 combinations do not collapse to five."""
-    from app.imagery.prompt import _ARRANGEMENTS, _FRAMINGS, _LIGHTS, _SURFACES
-
-    seen = {
-        tuple(
-            next(o for o in axis if o in build_prompt("Creatine", seed=s)[0])
-            for axis in (_ARRANGEMENTS, _FRAMINGS, _LIGHTS, _SURFACES)
-        )
-        for s in range(200)
-    }
-    # Four axes moving together would give max(len(axis)) == 5 combinations.
-    assert len(seen) > 50
-
-
-def test_the_axes_are_exactly_uniform_over_one_period() -> None:
-    """The strides are a mixed radix, and that is a stronger claim than "varies".
-
-    The old strides were odd and coprime — ``(1, 7, 53, 401)`` — on the theory
-    that coprimality between the strides buys independence between the axes. It
-    does not. With stride 7 against a 5-option axis, ``seed = 35q + r`` gives
-    ``(seed % 5, seed // 7 % 5) == (r % 5, r // 7)``: 35 values of ``r`` landing
-    on 25 pairs, so 10 framing×arrangement combinations came up exactly twice as
-    often as the other 15 (measured over 400k random seeds: chi-square 49073 on
-    16 degrees of freedom).
-
-    What matters is each stride against the *product of the preceding axis
-    lengths*. Under that radix the distribution is not merely close to uniform,
-    it is exact — which is why this asserts equality rather than a bound.
-    """
-    from app.imagery.prompt import _AXIS_RADIX, _OBJECTS, _PERIOD, _WITH_PEOPLE
-
-    period = math.prod(_AXIS_RADIX)
-
-    for path in (_OBJECTS, _WITH_PEOPLE):
-        picks = [
-            tuple(
-                next(o for o in axis if o in path.compose("scene", seed))
-                for axis in path.axes
-            )
-            for seed in range(period)
-        ]
-        assert len(set(picks)) == period, "every combination exactly once"
-
-        for index, axis in enumerate(path.axes):
-            counts = Counter(pick[index] for pick in picks)
-            assert set(counts) == set(axis), "an option that never comes up"
-            assert len(set(counts.values())) == 1, f"axis {index} is not uniform"
-
-    # The full period includes the motif digit, which sits past all four of
-    # these axes — so it is _PERIOD, not the composition period, that repeats.
-    assert build_prompt("Creatine", seed=0) == build_prompt("Creatine", seed=_PERIOD)
-
-
-def test_both_paths_offer_the_same_number_of_compositions() -> None:
-    """The mixed radix is shared, so a path with a shorter axis would skew it.
-
-    Checked at import too — this is here so the failure names the reason.
-    """
-    from app.imagery.prompt import _AXIS_RADIX, _OBJECTS, _WITH_PEOPLE
-
-    for path in (_OBJECTS, _WITH_PEOPLE):
-        assert tuple(len(axis) for axis in path.axes) == _AXIS_RADIX
-
-
-def test_one_seed_gives_one_prompt_so_both_frames_are_one_shoot() -> None:
-    """The lead and the cover must not be composed differently from each other."""
-    assert build_prompt("Creatine", seed=99) == build_prompt("Creatine", seed=99)
-
-
-def test_the_treatment_never_varies() -> None:
-    """What holds a feed together is the palette, not the camera angle."""
-    for seed in range(30):
-        prompt, _ = build_prompt("Creatine", seed=seed)
-        assert TREATMENT in prompt
-        assert EXCLUSIONS in prompt
-
-
-@pytest.mark.parametrize("seed", [0, 1, 5, 25, 100, 12345, 2**31])
-def test_every_variant_still_refuses_a_person(seed: int) -> None:
-    """Varying the composition must not open a door the exclusions closed."""
-    for product in _OBJECT_PRODUCTS:
-        prompt, _ = build_prompt(product, seed=seed)
-        scene = prompt.replace(EXCLUSIONS, "").lower()
-        for term in _BANNED_IN_PROMPT:
-            assert not re.search(rf"\b{re.escape(term)}", scene), (
-                f"{term!r} reached the prompt at seed {seed}"
-            )
-
-
-@pytest.mark.parametrize("seed", [0, 1, 5, 25, 100, 12345, 2**31])
-def test_every_people_variant_stays_mid_activity(seed: int) -> None:
-    """No pose may drift into the posed-body register, at any seed.
-
-    ``_POSES`` is the axis that could quietly reintroduce the claim — a pose
-    that displays rather than acts is an advertisement, which is the efficacy
-    claim wearing a different coat.
-    """
-    for product in _PEOPLE_PRODUCTS:
-        prompt, _ = build_prompt(product, seed=seed)
-        scene = prompt.replace(EXCLUSIONS_WITH_PEOPLE, "").lower()
-        for term in _BANNED_EVERYWHERE + _BANNED_WITH_PEOPLE:
-            assert not re.search(rf"\b{re.escape(term)}", scene), (
-                f"{term!r} reached the prompt at seed {seed}"
-            )
-        assert TREATMENT in prompt, (
-            "the people path shares the locked palette, or it becomes stock "
-            "fitness photography"
-        )
-
-
-def test_different_articles_do_not_share_a_composition_by_default() -> None:
-    """The bug this whole axis exists to fix, stated as a test."""
-    topics = [
-        ("Creatine monohydrate", "creatine for strength"),
-        ("hot yoga", "is hot yoga good long term"),
-        ("lemon juice", "lemon juice on an empty stomach"),
-        ("retinol cream", "retinol for wrinkles"),
-        ("red light panel", "red light therapy"),
-    ]
-    prompts = {
-        build_prompt(p, fallback=t, seed=seed_for_run(t))[0] for p, t in topics
-    }
-    assert len(prompts) == len(topics)
-
-
-def test_the_seed_changes_what_is_in_the_frame_not_only_the_camera() -> None:
-    """The bug this change fixes, stated as a test.
-
-    Every subject held one motif string, so ``SUPPLEMENT`` — which is most of a
-    wellness feed's vocabulary — always drew the same jar of capsules, and the
-    four composition axes could only re-photograph it. Five hundred angles on
-    one still life read as one picture.
-    """
-    from app.imagery.prompt import _MOTIF_RADIX, _MOTIF_STRIDE, _MOTIFS, _PERIOD
-
-    drawn = {
-        next(m for m in _MOTIFS[Motif.SUPPLEMENT] if m in prompt)
-        for prompt in (
-            build_prompt("Creatine", seed=s)[0]
-            for s in range(0, _PERIOD, _MOTIF_STRIDE)
-        )
-    }
-    assert len(drawn) == _MOTIF_RADIX, "the seed never changes the objects"
-
-
-def _motif_and_camera(
-    product: str, motifs: tuple[str, ...], camera: tuple[str, ...]
-) -> Counter[tuple[str, str]]:
-    """Which objects and which angle each seed of one whole period selects."""
-    from app.imagery.prompt import _PERIOD
-
-    return Counter(
-        (
-            next(m for m in motifs if m in text),
-            next(f for f in camera if f in text),
-        )
-        for text in (build_prompt(product, seed=s)[0] for s in range(_PERIOD))
-    )
-
-
-def test_the_motif_digit_is_uniform_and_independent_of_the_camera() -> None:
-    """The motif is a fifth digit on the same radix, and inherits its claim.
-
-    ``test_the_axes_are_exactly_uniform_over_one_period`` explains why this is
-    an equality rather than a bound: the old coprime strides looked uniform and
-    were not, and the failure was arithmetic. A digit whose stride is not the
-    product of everything before it correlates with the axes it straddles —
-    here that would mean certain objects only ever being shot from certain
-    angles, which is the sameness this axis exists to remove.
-    """
-    from app.imagery.prompt import (
-        _FRAMINGS,
-        _MOTIF_RADIX,
-        _MOTIF_STRIDE,
-        _MOTIFS,
-        _PEOPLE_FRAMINGS,
-        _PEOPLE_MOTIFS,
-        _POSES,
-    )
-
-    for product, motifs, camera in (
-        ("Creatine", _MOTIFS[Motif.SUPPLEMENT], _FRAMINGS),
-        ("Hot yoga", _PEOPLE_MOTIFS[Motif.PROTOCOL], _PEOPLE_FRAMINGS),
-    ):
-        pairs = _motif_and_camera(product, motifs, camera)
-
-        by_motif = Counter[str]()
-        for (motif, _), count in pairs.items():
-            by_motif[motif] += count
-        assert set(by_motif) == set(motifs), f"{product}: a motif never comes up"
-        assert set(by_motif.values()) == {_MOTIF_STRIDE}, (
-            f"{product}: the motif digit is not uniform"
-        )
-
-        assert len(pairs) == _MOTIF_RADIX * len(camera), (
-            f"{product}: not every objects x angle combination occurs"
-        )
-        assert len(set(pairs.values())) == 1, (
-            f"{product}: the motif tracks the camera instead of varying freely"
-        )
-
-    # A pose is the people path's arrangement axis, so it must be free of the
-    # motif too — the objects a person is photographed among cannot decide what
-    # the person is doing.
-    poses = _motif_and_camera("Hot yoga", _PEOPLE_MOTIFS[Motif.PROTOCOL], _POSES)
-    assert len(set(poses.values())) == 1
-
-
-def test_no_option_in_any_vocabulary_names_a_claim_shaped_thing() -> None:
-    """Exhaustive over the words, not sampled over seeds.
-
-    The seeded content-safety tests above check seven seeds out of 5,184, which
-    was adequate at 500 combinations and is not now — a banned word added to one
-    motif variant would be missed by every sampled seed. Checking the
-    vocabularies directly is both cheaper and a stronger guarantee: it fails
-    when the word is *written*, not when a seed happens to select it.
-    """
-    from app.imagery import prompt as prompt_module
-
-    object_words = (
-        *(v for variants in prompt_module._MOTIFS.values() for v in variants),
-        *prompt_module._DEFAULT_MOTIFS,
-        *prompt_module._DEFAULT_MOTIFS_UNNAMED,
-        *(v for _, variants in prompt_module._OUTCOME_SCENES for v in variants),
-        *prompt_module._FRAMINGS,
-        *prompt_module._ARRANGEMENTS,
-        *prompt_module._SURFACES,
-        *prompt_module._LIGHTS,
-    )
-    for option in object_words:
-        for term in _BANNED_IN_PROMPT:
-            assert not re.search(rf"\b{re.escape(term)}", option.lower()), (
-                f"{term!r} is written into the still-life vocabulary: {option!r}"
-            )
-
-    people_words = (
-        *(
-            v
-            for variants in prompt_module._PEOPLE_MOTIFS.values()
-            for v in variants
-        ),
-        *prompt_module._PEOPLE_FRAMINGS,
-        *prompt_module._POSES,
-        *prompt_module._PEOPLE_SETTINGS,
-        *prompt_module._LIGHTS,
-    )
-    for option in people_words:
-        for term in _BANNED_EVERYWHERE + _BANNED_WITH_PEOPLE:
-            assert not re.search(rf"\b{re.escape(term)}", option.lower()), (
-                f"{term!r} is written into the people vocabulary: {option!r}"
-            )
-
-
 # --- redrawing one frame ----------------------------------------------------
 #
 # A reviewer can like the picture in the prose and not the one on the tile.
@@ -1034,9 +766,9 @@ def test_no_option_in_any_vocabulary_names_a_claim_shaped_thing() -> None:
 async def _pair(client: _FakeImageClient, seed: int = 1) -> Illustration:
     return await generate_illustration(
         client,
+        _FakeWriter(),
         product="Creatine monohydrate",
         topic="creatine for strength",
-        subject=Subject.SUPPLEMENTS,
         lead_size=LEAD,
         cover_size=COVER,
         session=FakeMediaSession(),
@@ -1053,9 +785,9 @@ async def test_redrawing_the_tile_leaves_the_article_picture_alone(
 
     after = await generate_illustration(
         client,
+        _FakeWriter(),
         product="Creatine monohydrate",
         topic="creatine for strength",
-        subject=Subject.SUPPLEMENTS,
         lead_size=LEAD,
         cover_size=COVER,
         session=FakeMediaSession(),
@@ -1085,9 +817,9 @@ async def test_redrawing_the_article_picture_leaves_the_tile_alone(
 
     after = await generate_illustration(
         client,
+        _FakeWriter(),
         product="Creatine monohydrate",
         topic="creatine for strength",
-        subject=Subject.SUPPLEMENTS,
         lead_size=LEAD,
         cover_size=COVER,
         session=FakeMediaSession(),
@@ -1116,9 +848,9 @@ async def test_each_frame_records_the_prompt_it_was_actually_drawn_under(
 
     after = await generate_illustration(
         client,
+        _FakeWriter(),
         product="Creatine monohydrate",
         topic="creatine for strength",
-        subject=Subject.SUPPLEMENTS,
         lead_size=LEAD,
         cover_size=COVER,
         session=FakeMediaSession(),
@@ -1146,6 +878,7 @@ async def test_a_partial_redraw_needs_something_to_keep() -> None:
     with pytest.raises(ValueError, match="no existing illustration"):
         await generate_illustration(
             client,
+            _FakeWriter(),
             product="Creatine monohydrate",
             lead_size=LEAD,
             cover_size=COVER,
@@ -1162,6 +895,7 @@ async def test_asking_for_no_frames_is_refused() -> None:
     with pytest.raises(ValueError, match="no frames"):
         await generate_illustration(
             client,
+            _FakeWriter(),
             product="Creatine monohydrate",
             lead_size=LEAD,
             cover_size=COVER,
@@ -1234,25 +968,3 @@ def test_a_frames_own_provenance_wins_over_a_legacy_shared_field() -> None:
     )
     assert restored.lead.prompt == "what the lead was really drawn under"
     assert restored.cover.prompt == "the old shared prompt"
-
-
-def test_an_article_about_an_area_of_health_gets_its_scene_and_never_its_claim() -> None:
-    """2026-10-23: "Back pain" fell through to "objects associated with back
-    pain", and FLUX drew pharmacy bottles with garbled labels."""
-    from app.imagery.prompt import _OUTCOME_SCENES
-
-    prompt, _ = build_prompt("Back pain", fallback="Back pain", outcome="reduces back pain")
-
-    scene = prompt.replace(EXCLUSIONS, "").lower()
-    assert "reduces" not in scene and "pain" not in scene
-    assert any(
-        variant.lower() in scene
-        for hints, variants in _OUTCOME_SCENES
-        if "back" in hints
-        for variant in variants
-    )
-
-
-def test_a_product_that_names_a_motif_still_wins_over_the_outcome() -> None:
-    prompt, _ = build_prompt("Magnesium glycinate", outcome="improves sleep quality")
-    assert prompt.startswith("Still life of Magnesium glycinate")

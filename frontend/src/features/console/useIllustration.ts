@@ -1,11 +1,12 @@
 /**
- * Regenerating an article's generated pictures - either of them, or both.
+ * An article's pair of pictures: regenerating either or both, or replacing the
+ * pair with the reviewer's own.
  *
  * An article has two: the `lead` in its body, and the portrait `cover` that
  * only ever appears on the feed tile. They are seen in different places and
  * judged separately, so this hook exposes three targets rather than one button.
  * `picture` and `tile` cost one render each; `both` costs two and gives a pair
- * drawn from one seed.
+ * drawn from one scene, the server's or one the reviewer wrote.
  *
  * The server draws them and records them on the article, then hands both back.
  * **It does not touch the document** - `original_content` is trigger-protected
@@ -30,7 +31,8 @@ import { useCallback, useState } from "react";
 import type { Editor } from "@tiptap/react";
 
 import { ApiError } from "@/lib/api/client";
-import { regenerateIllustration } from "@/lib/api/console";
+import { regenerateIllustration, uploadIllustration } from "@/lib/api/console";
+import { askForAltText } from "./editor/useMediaInsert";
 import type { IllustrationFrame } from "@/types/api";
 
 /** What a press means, in the reviewer's words rather than the wire's. */
@@ -44,23 +46,33 @@ const FRAMES: Record<RegenerateTarget, IllustrationFrame[]> = {
 
 export interface Illustration {
   /** Which press is in flight, so only that button says so. */
-  working: RegenerateTarget | null;
+  working: RegenerateTarget | "upload" | null;
   error: string | null;
   /**
-   * Returns whether the article changed, so a caller showing the result - the
-   * feed preview - knows when to refetch. An editor is required for any target
-   * that redraws the lead; see the guard below for why.
+   * An editor is required for any target that redraws the lead; see the guard
+   * below for why.
    */
-  regenerate: (target: RegenerateTarget, editor?: Editor | null) => Promise<boolean>;
+  regenerate: (
+    target: RegenerateTarget,
+    editor?: Editor | null,
+    /** What the reviewer wants to see, in place of a scene the server picks. */
+    prompt?: string,
+  ) => Promise<void>;
+  /** Use a picture from the reviewer's computer; the server crops it to fit. */
+  upload: (file: File, editor: Editor) => Promise<void>;
 }
 
-export function useIllustration(articleId: string): Illustration {
-  const [working, setWorking] = useState<RegenerateTarget | null>(null);
+export function useIllustration(
+  articleId: string,
+  /** Runs after a change and before `working` clears: saves it and shows the new tile. */
+  onChanged: () => Promise<void>,
+): Illustration {
+  const [working, setWorking] = useState<Illustration["working"]>(null);
   const [error, setError] = useState<string | null>(null);
 
   const regenerate = useCallback(
-    async (target: RegenerateTarget, editor?: Editor | null) => {
-      if (!articleId) return false;
+    async (target: RegenerateTarget, editor?: Editor | null, prompt?: string) => {
+      if (!articleId) return;
 
       const frames = FRAMES[target];
       const touchesDocument = frames.includes("lead");
@@ -69,27 +81,46 @@ export function useIllustration(articleId: string): Illustration {
       // naming a picture the document does not contain, which breaks the
       // pairing rule and silently drops the tile back to typographic. Refusing
       // is the safe half: nothing is drawn, so nothing is billed either.
-      if (touchesDocument && !editor) return false;
+      if (touchesDocument && !editor) return;
 
       setWorking(target);
       setError(null);
       try {
-        const { lead } = await regenerateIllustration(articleId, frames);
+        const { lead } = await regenerateIllustration(articleId, frames, prompt);
         if (touchesDocument && editor) swapLeadImage(editor, lead.src, lead.alt);
-        return true;
+        await onChanged();
       } catch (failure) {
         setError(describeError(failure));
-        return false;
       } finally {
         setWorking(null);
       }
     },
-    [articleId],
+    [articleId, onChanged],
+  );
+
+  const upload = useCallback(
+    async (file: File, editor: Editor) => {
+      if (!articleId) return;
+      const alt = askForAltText(file.name);
+      if (alt === null) return;
+      setWorking("upload");
+      setError(null);
+      try {
+        const { lead } = await uploadIllustration(articleId, file, alt);
+        swapLeadImage(editor, lead.src, lead.alt);
+        await onChanged();
+      } catch (failure) {
+        setError(describeError(failure));
+      } finally {
+        setWorking(null);
+      }
+    },
+    [articleId, onChanged],
   );
 
   // No dismiss control, matching `useMediaInsert`: the message clears when the
   // reviewer next tries the thing it is about.
-  return { working, error, regenerate };
+  return { working, error, regenerate, upload };
 }
 
 /** Point the document's first picture at the new render, or add one. */
@@ -127,7 +158,7 @@ function swapLeadImage(editor: Editor, src: string, alt: string): void {
  * A 429 names the wait, a 503 says the key is missing, a 502 carries the
  * provider's message, and a 409 on a one-frame press says there is no other
  * frame to keep. All four are things a reviewer can act on, and all four are
- * lost by a house "Could not regenerate".
+ * lost by a house "Could not change the picture".
  */
 function describeError(failure: unknown): string {
   if (failure instanceof ApiError) {
@@ -135,6 +166,6 @@ function describeError(failure: unknown): string {
     if (detail) return detail;
   }
   return failure instanceof Error
-    ? `Could not regenerate the picture: ${failure.message}`
-    : "Could not regenerate the picture.";
+    ? `Could not change the picture: ${failure.message}`
+    : "Could not change the picture.";
 }

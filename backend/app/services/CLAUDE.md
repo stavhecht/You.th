@@ -58,11 +58,13 @@ Nutrition, Supplements, Sleep and recovery, Lifestyle, Preventive health, Genera
 Wellness, Other. `other` is a reviewer's answer ("none of these fit") and is not `NULL`
 (unclassified). They are the drawer's filter, the readers' interests and the tile hue, so a
 new category is an enum value in `domain/enums.py`, a migration swapping the Postgres type,
-and a hue in both themes of `youth.css` plus `tailwind.config.ts` and `subject.ts`. They no
-longer choose the generated picture's props: `imagery/prompt.py` keeps its own `Motif`, and
-`_SUBJECT_MOTIFS` maps only Supplements and Nutrition onto it.
+and a hue in both themes of `youth.css` plus `tailwind.config.ts` and `subject.ts`. They have no say in
+the generated picture.
 
 ## Card picture and the generated cover
+
+**A tile redrawn alone has its own scene, so `derive_card` uses the cover's own alt** when the
+two frames' prompts differ; otherwise the alt in the document serves both (2026-12-25).
 
 **The feed tile's picture is derived, like its headline and excerpt.** `derive_card()` takes
 the first `image` node from the approved body into `articles.card_image` at publish time, so a
@@ -80,22 +82,14 @@ away). `derive_card` reaches for the cover **only while `lead.src` is still the 
 image**. Replace that picture, delete it, or put another above it and the pairing breaks and the
 card falls back to ordinary derivation. It fails toward "no cover", never "wrong cover".
 
-Be precise about what the pairing buys, because two stronger claims are **false**. The frames
-are *not* one photograph at two aspect ratios: measured 2026-08-24, the same prompt and seed at
-two sizes give visibly different compositions, and the provider `auto` resolves to (`nscale`)
-ignores the seed entirely, so even two identical requests differ. And they are no longer even
-guaranteed to come from one *generation* — `POST /console/articles/{id}/illustration` takes a
-`frames` list, so a reviewer can redraw either alone. What the rule still guarantees is the part
-worth having: the tile's picture was drawn for this article under the same locked claim-free
-prompt builder, and is discarded the moment the article stops carrying its partner. Neither
-frame asserts anything, so neither can assert what the other does not — which is exactly why
-redrawing one and not the other is safe. If they ever need to be provably the same photograph,
-set `IMAGE_COVER_MODE=crop` — **the default since 2026-09-30**. It renders the landscape
-lead once and centre-crops the 3:4 cover out of it (`imagery/encode.py::crop_to_ratio`). That
-is one billed render instead of two, and in that mode everything above about differing
-compositions stops being true. A Regenerate press in crop mode always redraws both frames and
-counts as one render against `REGENERATE_BUDGET`. That predicate is also where the cover gets
-its `MEDIA_SRC_RE` check: it is not in the document, so
+Be precise about what the pairing buys. The frames are *not* one photograph at two aspect
+ratios (one prompt at two sizes composes differently), and they may not even come from one
+*generation*: `POST /console/articles/{id}/illustration` takes a `frames` list, so a reviewer can
+redraw either alone. What the rule guarantees is that the tile's picture was made for this
+article, passed the same scene check (`imagery/prompt.py::refusal`), and is discarded the moment
+the article stops carrying its partner. A reviewer's **Upload picture** makes the same pair out
+of their own file, at least 608×576 pixels. That predicate is also where the cover gets its
+`MEDIA_SRC_RE` check: it is not in the document, so
 `assert_media_is_ours` — which walks the document — never sees it.
 
 **Because either frame can be redrawn alone, provenance lives on the frame, not the pair.**
@@ -108,7 +102,8 @@ onto both frames on read, so nothing is lost and nothing has to be migrated. A f
 always wins. Two consequences worth knowing: `IllustrateStage` reads `illustration.lead.prompt`
 for its metrics (identical to the cover's on that path, one call and one seed), and the console's
 spend budget counts **renders, not presses** — `REGENERATE_BUDGET` is 24 per ten minutes, the
-same ceiling as the 12 two-render presses it replaced. A one-frame redraw on an article with no
+same ceiling as the 12 two-render presses it replaced, and they are counted before drawing,
+since a press that fails or times out may have been billed (2026-12-25). A one-frame redraw on an article with no
 imagery at all is a **409**, not a quiet upgrade to both: there is no other frame to keep, and
 billing two renders to someone who asked for one is the mistake the budget exists to prevent.
 

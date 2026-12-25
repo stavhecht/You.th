@@ -636,6 +636,16 @@ def test_the_tile_shows_the_generated_cover_while_the_lead_is_untouched() -> Non
     assert card.image_alt == "A still life"
 
 
+def test_a_tile_redrawn_alone_is_described_by_its_own_alt() -> None:
+    """Its scene is another one, so the article picture's description is wrong for it."""
+    generated = _generated()
+    generated["lead"]["prompt"] = "a bed"
+    generated["cover"] |= {"prompt": "a bench", "alt": "A park bench"}
+    card = derive_card("Headline", _doc_with_lead(), Verdict.MIXED, generated=generated)
+
+    assert (card.image, card.image_alt) == (_GEN_COVER, "A park bench")
+
+
 def test_replacing_the_lead_image_drops_the_generated_cover() -> None:
     """The reviewer swapped the picture; the pair is broken by the only person who could."""
     reviewer_upload = "/api/media/ef/" + "3" * 62 + ".png"

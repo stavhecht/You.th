@@ -2,6 +2,7 @@
  * Editorial console data access. Every call requires a bearer token.
  */
 
+import { shrinkImage } from "../shrinkImage";
 import { apiFetch, qs, setAuthToken } from "./client";
 import type {
   ArticleDetail,
@@ -242,7 +243,7 @@ export async function rejectArticle(id: string, reason: string): Promise<void> {
  */
 export async function uploadMedia(file: File): Promise<MediaUpload> {
   const form = new FormData();
-  form.append("file", file);
+  form.append("file", await shrinkImage(file));
   return apiFetch<MediaUpload>("/console/media", { method: "POST", body: form });
 }
 
@@ -265,7 +266,7 @@ export async function fetchCardPreview(id: string): Promise<CardPreview> {
 }
 
 /**
- * Draw this article's pictures again, with a new seed.
+ * Draw this article's pictures again, from a new scene.
  *
  * `frames` picks which - both by default, or just the article's own `lead` or
  * just the feed tile's `cover`. They are seen in different places and judged
@@ -277,6 +278,9 @@ export async function fetchCardPreview(id: string): Promise<CardPreview> {
  * `Retry-After` when it is spent. The budget counts renders, so asking for one
  * frame costs half of asking for two.
  *
+ * `prompt` is the reviewer's own description, used in place of a scene the
+ * server picks; one that asks for text, a brand or jewellery answers 422.
+ *
  * Returns both frames and writes neither into the document: the caller swaps
  * the editor's image node to `lead.src` and lets autosave persist it, so the
  * new path goes through the server's media check like any other edit. A
@@ -287,10 +291,31 @@ export async function fetchCardPreview(id: string): Promise<CardPreview> {
 export async function regenerateIllustration(
   id: string,
   frames: IllustrationFrame[] = ["lead", "cover"],
+  prompt?: string,
 ): Promise<GeneratedImagery> {
   return apiFetch<GeneratedImagery>(`/console/articles/${id}/illustration`, {
     method: "POST",
-    body: JSON.stringify({ frames }),
+    body: JSON.stringify({ frames, prompt }),
+  });
+}
+
+/**
+ * The reviewer's own picture in place of a generated one.
+ *
+ * The server crops it to the article's shape and the tile's and records the
+ * pair; the caller puts `lead` in the document, as after a regenerate.
+ */
+export async function uploadIllustration(
+  id: string,
+  file: File,
+  alt: string,
+): Promise<GeneratedImagery> {
+  const form = new FormData();
+  form.append("file", await shrinkImage(file));
+  form.append("alt", alt);
+  return apiFetch<GeneratedImagery>(`/console/articles/${id}/illustration/upload`, {
+    method: "POST",
+    body: form,
   });
 }
 

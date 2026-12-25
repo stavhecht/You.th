@@ -115,9 +115,8 @@ class Subject(StrEnum):
     everywhere it appears. An unclassified article renders in ink, which is the
     design's resting state rather than a broken one.
 
-    These are areas, not kinds of object, so they do not choose the generated
-    picture's props — ``imagery/prompt.py`` has its own ``Motif`` for that and
-    maps only the categories that settle it.
+    These are areas, not kinds of object, so they have no say in the generated
+    picture.
     """
 
     FITNESS = "fitness"

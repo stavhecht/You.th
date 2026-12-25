@@ -25,7 +25,7 @@
  * it where a reviewer's hand rests *before* they have read anything.
  */
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -33,6 +33,7 @@ import {
   approveArticle,
   consoleKeys,
   fetchArticleDetail,
+  fetchCardPreview,
   rejectArticle,
   saveContent,
   saveCorrection,
@@ -71,10 +72,12 @@ import {
   RETRACTION_ALERT,
   SIDEBAR_SOURCES,
   STATUS_DIVIDER,
+  TILE_PICTURE,
   TOP_BAR_ACTION,
 } from "./styles";
 import { ROUTE_ERROR_MESSAGE, ROUTE_MESSAGE } from "@/features/shell/styles";
 import { useAutosave } from "./useAutosave";
+import { useIllustration } from "./useIllustration";
 
 export function ReviewDetail() {
   const { id = "" } = useParams();
@@ -129,6 +132,29 @@ export function ReviewDetail() {
       : undefined,
     correcting ? saveCorrection : saveContent,
   );
+
+  // Part of drawing: until the tile beside Publish shows the new picture, Publish
+  // waits, or one nobody has seen could go live.
+  const { flush } = autosave;
+  const showNewTile = useCallback(async () => {
+    await flush();
+    await queryClient.refetchQueries({ queryKey: consoleKeys.card(id) });
+  }, [flush, id, queryClient]);
+  const illustration = useIllustration(id, showNewTile);
+  const drawing = illustration.working !== null;
+
+  // The tile has a picture of its own that the article does not show, so it is
+  // put beside Publish: code cannot see text or a brand an image model drew.
+  const tile = useQuery({
+    queryKey: consoleKeys.card(id),
+    queryFn: () => fetchCardPreview(id),
+    enabled: article?.status === "pending_review",
+  });
+  useEffect(() => {
+    if (autosave.state === "saved") {
+      void queryClient.invalidateQueries({ queryKey: consoleKeys.card(id) });
+    }
+  }, [autosave.state, id, queryClient]);
 
   const approve = useMutation({
     mutationFn: async () => {
@@ -204,6 +230,13 @@ export function ReviewDetail() {
    * report it on, and the reviewer walks away believing an edit was kept.
    */
   async function goBack() {
+    // The server draws the picture and this page puts it in the article.
+    if (
+      drawing &&
+      !window.confirm("A picture is still being drawn. Leave anyway and lose it?")
+    ) {
+      return;
+    }
     const saved = await autosave.flush();
     if (!saved) {
       const leave = window.confirm(
@@ -246,7 +279,7 @@ export function ReviewDetail() {
       </div>
 
       {previewOpen ? (
-        <FeedPreview articleId={id} onClose={closePreview} />
+        <FeedPreview articleId={id} illustration={illustration} onClose={closePreview} />
       ) : null}
 
       <div className={REVIEW_COLUMNS}>
@@ -309,7 +342,8 @@ export function ReviewDetail() {
             <ArticleEditor
               content={body}
               autosave={autosave}
-              articleId={article.id}
+              illustration={illustration}
+              picturesEditable={canApprove}
               onCitationClick={setFocusedHandle}
             />
           </div>
@@ -365,6 +399,24 @@ export function ReviewDetail() {
           <div className={DECISION_BLOCK}>
             <span className={SECTION_LABEL}>Decision</span>
 
+            {canApprove && tile.data?.image ? (
+              <figure>
+                <img
+                  src={tile.data.image}
+                  alt={tile.data.imageAlt || "The feed tile's picture"}
+                  className={TILE_PICTURE}
+                />
+                <figcaption className={DECISION_NOTE}>
+                  The picture on the feed tile. Check it for wrong text, brands or jewellery.
+                </figcaption>
+              </figure>
+            ) : null}
+            {canApprove && tile.isError ? (
+              <p role="alert" className={ACTION_ERROR_ALERT}>
+                Could not load the feed tile&apos;s picture. Check it with Show draft.
+              </p>
+            ) : null}
+
             <button
               onClick={() => {
                 setActionError(null);
@@ -379,7 +431,11 @@ export function ReviewDetail() {
                 approve.mutate();
               }}
               disabled={
-                !canApprove || approve.isPending || blockedByUnsaved || foundNothing
+                !canApprove ||
+                approve.isPending ||
+                blockedByUnsaved ||
+                foundNothing ||
+                drawing
               }
               title={
                 !canApprove
@@ -388,7 +444,9 @@ export function ReviewDetail() {
                     ? "No evidence was found for this draft, so it cannot be published"
                     : blockedByUnsaved
                       ? "Unsaved edits: resolve the save error first"
-                      : "Publish this article to the public feed"
+                      : drawing
+                        ? "A picture is still being drawn"
+                        : "Publish this article to the public feed"
               }
               className={APPROVE_BUTTON}
             >

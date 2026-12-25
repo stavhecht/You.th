@@ -1,13 +1,14 @@
-"""Render each evaluated article's FLUX picture and check it.
+"""Write and render each evaluated article's pictures, and check them.
 
     python -m evaluation.image_check evaluation/reports/<run>
 
 The harness does not run ILLUSTRATE (it writes ``media_objects``), so this
 drives the same production parts the stage does, minus the store: the
-claim-free ``build_prompt`` over each trace's extraction, the configured
-``HuggingFaceImageClient``, and crop mode's ``crop_to_ratio`` for the cover.
+scene writer over each trace's extraction, shown the scenes written before it as
+the feed would be, and the configured ``HuggingFaceImageClient``.
 It renders even while ``IMAGE_PROVIDER=none``, because asking for this run is
-the decision to spend; it needs ``IMAGE_GEN_KEY``. One billed render per case.
+the decision to spend; it needs ``IMAGE_GEN_KEY`` and the light model. Two billed
+renders per case.
 
 Per case it records latency, the dimensions read back against the ones asked
 for, bytes against ``media_max_bytes``, the prompt, and any word of the
@@ -31,9 +32,8 @@ from PIL import Image, ImageDraw
 
 from app.config import get_settings
 from app.imagery.base import ImageError, ImageRequest
-from app.imagery.encode import crop_to_ratio
-from app.imagery.factory import build_image_client
-from app.imagery.prompt import build_prompt
+from app.imagery.factory import build_image_client, build_scene_model
+from app.imagery.prompt import write_cover_prompt
 from app.services.illustration import seed_for_run
 
 _WORD = re.compile(r"[a-z]{5,}")
@@ -49,14 +49,16 @@ def leaked_claim_words(headline: str, product: str, topic: str, prompt: str) -> 
 async def check(report: Path) -> Path:
     settings = get_settings().model_copy(update={"image_provider": "huggingface"})
     client = build_image_client(settings)
-    if client is None:
-        raise SystemExit("no image client: is IMAGE_GEN_KEY set?")
+    writer = build_scene_model(settings)
+    if client is None or writer is None:
+        raise SystemExit("no image client or scene model: is IMAGE_GEN_KEY set?")
     lead_size = (settings.image_lead_width, settings.image_lead_height)
     cover_size = (settings.image_cover_width, settings.image_cover_height)
     out = report / "images"
     out.mkdir(exist_ok=True)
 
     rows = []
+    used: list[str] = []
     for path in sorted((report / "traces").glob("*.json")):
         trace = json.loads(path.read_text())
         draft, extraction = trace.get("final_draft"), trace.get("extraction")
@@ -64,18 +66,17 @@ async def check(report: Path) -> Path:
             continue
         case, topic = trace["case_id"], trace.get("query") or ""
         seed = seed_for_run(case)
-        prompt, negative = build_prompt(
-            extraction["product"],
-            fallback=topic,
-            ingredients=" ".join(extraction["ingredients"]),
-            seed=seed,
-            outcome=" ".join(extraction["target_claims"]),
-        )
-        row = {"case": case, "headline": draft["headline"], "prompt": prompt, "seed": seed}
+        row = {"case": case, "headline": draft["headline"], "seed": seed}
         started = time.monotonic()
         try:
-            lead = await client.render(ImageRequest(prompt, negative, *lead_size, seed))
-            cover = await asyncio.to_thread(crop_to_ratio, lead, cover_size)
+            written = await write_cover_prompt(
+                writer, product=extraction["product"], topic=topic, used=used, seed=seed
+            )
+            prompt = written.text
+            used.append(prompt)
+            row["prompt"] = prompt
+            lead = await client.render(ImageRequest(prompt, *lead_size, seed))
+            cover = await client.render(ImageRequest(prompt, *cover_size, seed))
         except ImageError as exc:
             rows.append(row | {"error": str(exc)})
             continue
@@ -84,7 +85,7 @@ async def check(report: Path) -> Path:
             "lead": [lead.width, lead.height],
             "cover": [cover.width, cover.height],
             "sizes_ok": (lead.width, lead.height) == lead_size
-            and cover.width * cover_size[1] == cover.height * cover_size[0],
+            and (cover.width, cover.height) == cover_size,
             "bytes": [len(lead.data), len(cover.data)],
             "under_max_bytes": max(len(lead.data), len(cover.data)) <= settings.media_max_bytes,
             "claim_words_in_prompt": leaked_claim_words(

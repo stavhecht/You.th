@@ -153,8 +153,13 @@ rules without React. The profile's "Edit preferences" opens the same window.
 - Steps 1-3 depend on each other, so answers are pruned on the way out (`prune`), never trimmed to
   a limit. "Clear my answers" is its own button because the quiz asks for at least one area,
   and it does not depend on `personalised`: a switched-off pick orders nothing but is still stored.
+- **What the answers are for is said at sign-up, not in the quiz** (`SignupForm`, `GoogleNotice`):
+  the notice at collection (Israeli PPL s.11, GDPR Art 13). Neither may lose that line.
 - A group with no pictures at all drops the picture space; one missing picture leaves a plain tile.
 - Never put `flex` or `grid` on a `<dialog>`: it shows the closed one.
+- **`/quiz-preview` runs the quiz without an account and saves nothing** (`routes/quiz-preview.tsx`,
+  `npm run dev` only: `App.tsx` drops it from the build). It draws `Quiz`, not `OnboardingProvider`,
+  so it does not show when the quiz opens or what the answers do to the feed.
 - `features/onboarding/quiz.ts` cannot exist beside `Quiz.tsx`: macOS ignores the case.
 
 **Browser tests: `signUp()` skips the quiz, `signUpToQuiz()` leaves it open.** Each test sends its own

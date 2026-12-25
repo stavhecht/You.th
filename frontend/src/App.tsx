@@ -58,6 +58,9 @@ import { YouRoute } from "./routes/you";
  */
 const ReviewRoutes = lazy(() => import("./routes/review"));
 
+/** Development only: the build drops the import, so production has no such page. */
+const QuizPreview = import.meta.env.DEV ? lazy(() => import("./routes/quiz-preview")) : null;
+
 export function App() {
   return (
     // Both providers wrap both groups, because a reviewer is also a reader of
@@ -96,6 +99,17 @@ export function App() {
                 </Suspense>
               }
             />
+
+            {QuizPreview ? (
+              <Route
+                path="/quiz-preview"
+                element={
+                  <Suspense fallback={null}>
+                    <QuizPreview />
+                  </Suspense>
+                }
+              />
+            ) : null}
           </Routes>
           </ErrorBoundary>
           </LoginPopupProvider>

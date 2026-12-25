@@ -1,5 +1,5 @@
 /**
- * Reader account data access - sessions, interests, folders, saves.
+ * Reader account data access - sessions, profile, folders, saves.
  *
  * Framework-agnostic like the rest of `lib/api`: plain fetch and typed
  * contracts, no react, no router. The React bindings live in
@@ -17,7 +17,6 @@ import type {
   Reader,
   SavedIndex,
   SavedPage,
-  Subject,
 } from "@/types/api";
 
 export const readerKeys = {
@@ -118,16 +117,9 @@ export async function fetchMe(): Promise<Reader> {
   return apiFetch<Reader>("/readers/me");
 }
 
-/**
- * Patch the profile. An omitted field is left alone.
- *
- * `interests: []` is therefore a real instruction - turn personalisation off,
- * and is distinct from not sending the field at all. Anything that "cleans"
- * empty arrays out of this payload breaks the only way to switch it back off.
- */
+/** Patch the profile. An omitted field is left alone. */
 export async function updateMe(payload: {
   displayName?: string;
-  interests?: Subject[];
   newsletter?: boolean;
 }): Promise<Reader> {
   return apiFetch<Reader>("/readers/me", {

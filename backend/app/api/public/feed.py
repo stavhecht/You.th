@@ -15,8 +15,8 @@ from sqlalchemy import text
 from app.api.deps import OptionalReaderDep, SessionDep
 from app.api.public.schemas import ArticleOut, FeedFacetsOut, FeedPageOut
 from app.domain.enums import Subject, Verdict
-from app.domain.models import Reader
 from app.services.feed import ArticleNotFound, FeedService
+from app.services.onboarding import OnboardingService, ReaderPick
 
 router = APIRouter(tags=["public"])
 
@@ -25,7 +25,7 @@ router = APIRouter(tags=["public"])
 #: or a correction is gone from every cache almost at once. ``Vary`` keeps a
 #: cache from handing the anonymous copy to a signed-in reader, whose feed is
 #: ordered for them.
-_PUBLIC_CACHE = {"Cache-Control": "public, max-age=60", "Vary": "Authorization"}
+PUBLIC_CACHE = {"Cache-Control": "public, max-age=60", "Vary": "Authorization"}
 
 
 @router.get("/feed", response_model=FeedPageOut)
@@ -41,7 +41,7 @@ async def get_feed(
         bool,
         Query(
             alias="personalise",
-            description="Lift the signed-in reader's interests to the top",
+            description="Lift what the signed-in reader picked to the top",
         ),
     ] = True,
     q: Annotated[
@@ -56,8 +56,8 @@ async def get_feed(
 
     Works signed out, and that is the normal case — the token is optional and a
     stale one degrades to the anonymous feed rather than to a 401 (see
-    ``optional_reader``). A signed-in reader's interests reorder the page; they
-    never narrow it, so the two feeds hold the same articles in a different
+    ``optional_reader``). What a signed-in reader picked reorders the page; it
+    never narrows it, so the two feeds hold the same articles in a different
     order. ``personalise=false`` is how the reader asks for the plain
     chronological feed without signing out.
 
@@ -66,7 +66,7 @@ async def get_feed(
     personalised (``FeedService.search`` says why). A blank ``q`` is the feed.
     """
     if reader is None:
-        response.headers.update(_PUBLIC_CACHE)
+        response.headers.update(PUBLIC_CACHE)
     query = (q or "").strip()
     if query:
         try:
@@ -81,15 +81,13 @@ async def get_feed(
             {"items": found, "next_cursor": next_cursor, "match": match}
         )
 
-    interests: list[Subject] = []
+    picks: list[ReaderPick] = []
     if reader is not None and personalise:
-        row = await session.get(Reader, reader.id)
-        if row is not None:
-            interests = list(row.interests)
+        picks = await OnboardingService(session).picks(reader.id)
 
     try:
         items, next_cursor = await FeedService(session).page(
-            cursor, limit, verdict, subject, interests
+            cursor, limit, verdict, subject, picks
         )
     except ValueError:
         raise HTTPException(
@@ -105,7 +103,7 @@ async def get_feed_facets(session: SessionDep, response: Response) -> FeedFacets
     Declared **above** ``/articles/{slug}`` for no routing reason — it is a
     different prefix — but kept next to the feed it describes.
     """
-    response.headers.update(_PUBLIC_CACHE)
+    response.headers.update(PUBLIC_CACHE)
     return FeedFacetsOut(**await FeedService(session).facets())
 
 
@@ -123,7 +121,7 @@ async def get_article(slug: str, session: SessionDep, response: Response) -> Art
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Article not found"
         ) from None
-    response.headers.update(_PUBLIC_CACHE)
+    response.headers.update(PUBLIC_CACHE)
     return ArticleOut(**article)
 
 

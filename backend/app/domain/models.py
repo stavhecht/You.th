@@ -51,9 +51,11 @@ from app.domain.enums import (
     ResearchRunStatus,
     RunOrigin,
     RunStatus,
+    SelectionSource,
     Stance,
     StudyType,
     Subject,
+    TaxonomyType,
     UserRole,
     Verdict,
 )
@@ -426,11 +428,6 @@ class Reader(Base):
     email: Mapped[str] = mapped_column(Text, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
-    #: Which subjects to lift to the top of this reader's feed. Ordering, not
-    #: filtering: everything else still appears below.
-    interests: Mapped[list[Subject]] = mapped_column(
-        ARRAY(pg_enum(Subject, "subject")), server_default=text("'{}'")
-    )
     newsletter: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
@@ -442,9 +439,89 @@ class Reader(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     #: Google's permanent id for the account this reader signs in with.
     google_sub: Mapped[str | None] = mapped_column(Text, unique=True)
+    #: The last Personal Configuration version finished or skipped. NULL: never asked.
+    onboarding_version: Mapped[int | None] = mapped_column(Integer)
+    #: Set only by finishing it, never by skipping.
+    onboarding_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class TaxonomyItem(Base):
+    """One option of the Personal Configuration quiz (``0003_onboarding.sql``).
+
+    Switched off with ``is_active``, never deleted: selections point at it.
+    """
+
+    __tablename__ = "taxonomy_items"
+
+    id: Mapped[str] = mapped_column(UUID_PK, primary_key=True, server_default=GEN_UUID)
+    slug: Mapped[str] = mapped_column(Text, nullable=False)
+    type: Mapped[TaxonomyType] = mapped_column(pg_enum(TaxonomyType, "taxonomy_type"))
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    #: The topic a subtopic belongs to; NULL for everything else.
+    parent_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("taxonomy_items.id")
+    )
+    #: ``/api/media/...``; NULL draws the option without a picture.
+    image: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    sort_order: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    #: ``match`` and ``subjects``: what the feed compares articles with. The
+    #: attribute is ``details`` because SQLAlchemy reserves ``metadata``.
+    details: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class GoalTaxonomyMap(Base):
+    """The topics that offer a goal, and the subtopics that move it up the list."""
+
+    __tablename__ = "goal_taxonomy_map"
+
+    goal_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("taxonomy_items.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    item_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("taxonomy_items.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+
+class ReaderTaxonomySelection(Base):
+    """One option one reader picked."""
+
+    __tablename__ = "reader_taxonomy_selections"
+
+    reader_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("readers.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    item_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("taxonomy_items.id"), primary_key=True
+    )
+    #: Multiplies the per-type weight from config.
+    weight: Mapped[float] = mapped_column(Float, server_default=text("1"))
+    source: Mapped[SelectionSource] = mapped_column(
+        pg_enum(SelectionSource, "selection_source")
+    )
+    #: When it was picked; a trend's lift fades from here.
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

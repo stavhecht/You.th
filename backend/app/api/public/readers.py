@@ -23,6 +23,7 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     ClientIpDep,
@@ -68,6 +69,7 @@ from app.security.auth import (
 )
 from app.security.google import GoogleUnavailable, verify_google_token
 from app.services.notify import password_reset_email, send_email, verification_email
+from app.services.onboarding import OnboardingService, onboarding_required
 from app.services.reader import (
     EmailAlreadyRegistered,
     ReaderError,
@@ -120,7 +122,6 @@ async def signup(
             email=payload.email,
             password=payload.password,
             display_name=payload.display_name,
-            interests=payload.interests,
             newsletter=payload.newsletter,
         )
     except EmailAlreadyRegistered as exc:
@@ -357,18 +358,23 @@ async def reset_password(
 # --- profile ---------------------------------------------------------------
 
 
-@router.get("/me", response_model=ReaderOut)
-async def me(reader: ReaderDep, session: SessionDep) -> ReaderOut:
-    """The caller's own account. Also how the client re-validates a stored token."""
-    row = await ReaderService(session).get(reader.id)
+async def reader_out(row: Reader, session: AsyncSession) -> ReaderOut:
     return ReaderOut(
         id=row.id,
         email=row.email,
         display_name=row.display_name,
-        interests=list(row.interests),
         newsletter=row.newsletter,
         email_verified=row.email_verified_at is not None,
+        onboarding_required=onboarding_required(row),
+        personalised=bool(await OnboardingService(session).picks(row.id)),
     )
+
+
+@router.get("/me", response_model=ReaderOut)
+async def me(reader: ReaderDep, session: SessionDep) -> ReaderOut:
+    """The caller's own account. Also how the client re-validates a stored token."""
+    row = await ReaderService(session).get(reader.id)
+    return await reader_out(row, session)
 
 
 @router.patch("/me", response_model=ReaderOut)
@@ -378,17 +384,9 @@ async def update_me(
     row = await ReaderService(session).update_profile(
         reader.id,
         display_name=payload.display_name,
-        interests=payload.interests,
         newsletter=payload.newsletter,
     )
-    return ReaderOut(
-        id=row.id,
-        email=row.email,
-        display_name=row.display_name,
-        interests=list(row.interests),
-        newsletter=row.newsletter,
-        email_verified=row.email_verified_at is not None,
-    )
+    return await reader_out(row, session)
 
 
 # --- your data ------------------------------------------------------------

@@ -48,7 +48,7 @@ export function DraftNote() {
   );
 }
 
-const DATA_TABLE: { what: string; why: string; basis: string; kept: ReactNode }[] = [
+const DATA_TABLE: { what: string; why: string; basis: ReactNode; kept: ReactNode }[] = [
   {
     // readers.email, password_hash (Argon2id), display_name
     what: "Your email address, first name and password (we store only a one-way hash of the password, never the password itself)",
@@ -57,11 +57,18 @@ const DATA_TABLE: { what: string; why: string; basis: string; kept: ReactNode }[
     kept: "Until you delete your account",
   },
   {
-    // readers.interests, reader_folders, reader_saves
-    what: "The subjects you pick, your folders and the articles you save",
-    why: "To put your subjects first in your feed and keep your shelf across devices",
+    // reader_folders, reader_saves
+    what: "Your folders and the articles you save",
+    why: "To keep your shelf across devices",
     basis: "Providing the account you asked for",
     kept: "Until you remove them or delete your account",
+  },
+  {
+    // reader_taxonomy_selections, readers.onboarding_version / _completed_at
+    what: "Your answers to our questions about what interests you: the areas, subtopics, goals and trends you pick. Some of them, such as menopause support or anxiety management, may say something about your health",
+    why: "To put matching articles first in your feed, and for nothing else. Answering is optional: you can skip the questions",
+    basis: <Fill>legal basis for answers that may reveal health information, to be confirmed by a lawyer</Fill>,
+    kept: "Until you change or clear them on your profile, or delete your account",
   },
   {
     // readers.newsletter - a stored choice; nothing sends email yet
@@ -155,21 +162,22 @@ export function PrivacyRoute() {
         <li>We do not use analytics, advertising or tracking tools, and we set no cookies.</li>
         <li>We do not sell or rent your information, or share it for advertising.</li>
         <li>
-          We do not build a profile of you. The only personalisation is putting the
-          subjects you picked first; nothing is hidden from you because of them.
+          We do not track what you read or guess your interests. The only
+          personalisation is putting articles that fit your own answers first; nothing is
+          hidden from you because of them, and they never change how we rate the evidence.
         </li>
       </ul>
 
-      {/* No consent banner, deliberately: the site sets no cookies, and both
-          storage items are strictly necessary for something the reader asked
+      {/* No consent banner, deliberately: the site sets no cookies, and all
+          three storage items are strictly necessary for something the reader asked
           for (ePrivacy Art 5(3) exemption; the PPA's position is notice for
           essential storage, opt-in for analytics/advertising). Adding any
           analytics, pixel or third-party embed that stores an identifier
           changes that - see COMPLIANCE_AUDIT.md §4.2. */}
       <h2 className={LEGAL_H2}>Cookies and browser storage</h2>
       <p className={LEGAL_P}>
-        You.th sets no cookies. We keep two small items in your browser&rsquo;s
-        local storage instead. Neither is used to track you, and both are needed for
+        You.th sets no cookies. We keep up to three small items in your browser&rsquo;s
+        local storage instead. None is used to track you, and each is needed for
         something you asked for, so we do not ask for consent to them:
       </p>
       <ul className={LEGAL_LIST}>
@@ -180,6 +188,11 @@ export function PrivacyRoute() {
         <li>
           <code>youth.theme</code> &mdash; remembers whether you chose the light or
           dark theme.
+        </li>
+        <li>
+          <code>youth.onboarding.draft</code> &mdash; your answers to our questions
+          while you are still answering them, so a refresh does not lose them. Removed
+          when you finish, skip or sign out.
         </li>
       </ul>
       <p className={LEGAL_P}>
@@ -382,12 +395,12 @@ export function PrivacyRoute() {
           account holds.
         </li>
         <li>
-          <strong>Correct it.</strong> Change your subjects and newsletter choice on
-          your profile. To change your name or email address, write to us.
+          <strong>Correct it.</strong> Change or clear your content preferences, and
+          change your newsletter choice, on your profile. To change your name or email address, write to us.
         </li>
         <li>
           <strong>Delete it.</strong> &ldquo;Delete my account&rdquo; on your
-          profile erases your account, folders and saved articles at once. Copies in
+          profile erases your account, preferences, folders and saved articles at once. Copies in
           our backups are removed when those backups expire, within{" "}
           <Fill>backup retention period</Fill>. To delete messages you sent us
           (including the copy in our mailbox), or if you cannot sign in, write to us.

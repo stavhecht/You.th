@@ -18,7 +18,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page, Response } from "@playwright/test";
 
-import { PUBLISHED, expect, test } from "./fixtures";
+import { PUBLISHED, expect, freshEmail, signUpToQuiz, test } from "./fixtures";
 
 // /join is the feed with the sign-up popup open.
 const PAGES = ["/", "/about", "/join", "/contact"];
@@ -81,8 +81,16 @@ test("an article: every control is big enough to tap @phone", async ({ page }) =
   await expectTappable(page);
 });
 
+test("the onboarding quiz: every control is big enough to tap @phone", async ({ page }) => {
+  const quiz = await signUpToQuiz(page, freshEmail("tap"));
+  await expectTappable(page);
+  await quiz.getByRole("button", { name: "Sleep" }).click();
+  await quiz.getByRole("button", { name: "Continue" }).click();
+  await expectTappable(page);
+});
+
 for (const theme of ["light", "dark"] as const) {
-  for (const path of [...PAGES, "/privacy", "/accessibility", "article", "sign-in popup"]) {
+  for (const path of [...PAGES, "/privacy", "/accessibility", "article", "sign-in popup", "onboarding quiz"]) {
     test(`${path} in the ${theme} theme has no WCAG AA violations`, async ({ page }) => {
       // The key public/theme.js reads before first paint.
       await page.addInitScript((t) => localStorage.setItem("youth.theme", t), theme);
@@ -96,6 +104,12 @@ for (const theme of ["light", "dark"] as const) {
         await page.goto("/");
         await page.getByRole("banner").getByRole("button", { name: "Sign in" }).click();
         await expect(page.getByRole("dialog")).toBeVisible();
+      } else if (path === "onboarding quiz") {
+        // At the limit, so picked, free and blocked options are all on screen.
+        const quiz = await signUpToQuiz(page, freshEmail("axe"));
+        for (const area of ["Sleep", "Stress", "Recovery", "Skincare", "Hormones"]) {
+          await quiz.getByRole("button", { name: area }).click();
+        }
       } else {
         await page.goto(path);
         if (path === "/join") await expect(page.getByRole("dialog")).toBeVisible();

@@ -35,6 +35,7 @@ from app.api.console import status as console_status
 from app.api.public import contact as public_contact
 from app.api.public import feed as public_feed
 from app.api.public import media as public_media
+from app.api.public import onboarding as public_onboarding
 from app.api.public import readers as public_readers
 from app.api.public import seo as public_seo
 from app.config import get_settings
@@ -145,6 +146,7 @@ def create_app() -> FastAPI:
 
     app.include_router(public_feed.router, prefix="/api")                      # app client
     app.include_router(public_readers.router, prefix="/api")                  # accounts
+    app.include_router(public_onboarding.router, prefix="/api")               # the quiz
     app.include_router(public_contact.router, prefix="/api")                  # let us know
     # Stored images, read from `media_objects`. A router rather than the
     # StaticFiles mount this replaced, because the bytes are in the database —

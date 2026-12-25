@@ -192,7 +192,8 @@ export function LoginPopupProvider({ children }: { children: ReactNode }) {
                   Create your account.
                 </h2>
                 <p className={PAGE_STANDFIRST}>
-                  Your account keeps your folders and saved articles on every device.
+                  Your account keeps your folders and saved articles on every device. Next
+                  come four short questions about what interests you, to order your feed.
                 </p>
                 <SignupForm onDone={close} onSignIn={() => go("signin")} onLeave={close} />
               </div>
@@ -229,7 +230,7 @@ export function LoginPopupProvider({ children }: { children: ReactNode }) {
                 <p className={PAGE_STANDFIRST}>
                   {view === "forgot"
                     ? "Enter the address you signed up with, and we will send a link to choose a new password."
-                    : "Your interests, folders and saved articles are waiting where you left them."}
+                    : "Your feed, folders and saved articles are waiting where you left them."}
                 </p>
 
                 {view === "signin" ? (

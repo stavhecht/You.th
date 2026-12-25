@@ -64,7 +64,9 @@ async def factory() -> AsyncGenerator[async_sessionmaker[AsyncSession]]:
                 await connection.execute(
                     sa.text(
                         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
-                        "AND tablename <> 'schema_migrations'"
+                        # The taxonomy is seeded by its migration, not by tests.
+                        "AND tablename NOT IN "
+                        "('schema_migrations', 'taxonomy_items', 'goal_taxonomy_map')"
                     )
                 )
             )

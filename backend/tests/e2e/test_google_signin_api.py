@@ -79,6 +79,7 @@ def test_a_new_address_gets_a_confirmed_account(client: Any, google: dict[str, A
         "New Reader",
         True,
     )
+    assert me["onboardingRequired"] is True
     # And the same Google account signs into the same reader next time.
     assert _me(client, _google(client))["id"] == me["id"]
 

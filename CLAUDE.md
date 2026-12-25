@@ -31,8 +31,10 @@ python -m scripts.check_retractions --scope all
                                               # restore steps are in the script's header
 python -m scripts.reembed_sources             # after any EMBEDDING_PROVIDER / model /
                                               # chunk-size change
-python -m scripts.prune_media                 # stored images no article references
+python -m scripts.prune_media                 # stored images nothing references
                                               # (7-day grace); Regenerate orphans them
+python -m scripts.import_option_images DIR   # pictures for the onboarding quiz's options, files
+                                              # named <type>-<slug>.jpg; once per environment
 python -m scripts.prune_contacts --days N    # contact messages older than the privacy
                                               # page's retention period; the Gmail copies
                                               # are deleted by hand

@@ -1,13 +1,13 @@
 /**
- * Your profile: interests, folders, and the shelf.
+ * Your profile: content preferences, folders, and the shelf.
  *
  * Signed out this is a pitch rather than a redirect. Bouncing a guest to
  * sign up would lose the one thing that makes signing up make sense - seeing
  * what the page would hold.
  *
- * Sign-up does not ask for interests; they are picked here. Changing them invalidates the feed, because the
- * ordering is computed server-side and the cached pages are stale the moment
- * they change (see `ReaderAuthProvider.update`).
+ * The preferences are the onboarding quiz's answers. Changing them opens the same
+ * window, prefilled; clearing them is a separate button, because the quiz itself
+ * asks for at least one area.
  */
 
 import { usePageMeta } from "@/lib/usePageMeta";
@@ -17,7 +17,8 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { ArticleCard } from "@/features/feed/ArticleCard";
 import { SKELETON_GRID, SKELETON_TILE } from "@/features/feed/styles";
-import { SUBJECTS, SUBJECT_LABELS } from "@/features/evidence/subject";
+import { NO_ANSWERS } from "@/features/onboarding/rules";
+import { useOnboarding } from "@/features/onboarding/OnboardingProvider";
 import { readerInitials, useReader } from "@/features/reader/auth";
 import { useLoginPopup } from "@/features/shell/LoginPopup";
 import { useToast } from "@/features/shell/toast";
@@ -68,11 +69,11 @@ import {
   submitContact,
 } from "@/lib/api/reader";
 import { ApiError } from "@/lib/api/client";
-import type { Subject } from "@/types/api";
+import { fetchQuiz } from "@/lib/api/onboarding";
 
 export function YouRoute() {
   usePageMeta("Your account");
-  const { reader, status, signedIn, update, logout } = useReader();
+  const { reader, status, signedIn, logout } = useReader();
   const [folderId, setFolderId] = useState<string | null>(null);
   const [newFolder, setNewFolder] = useState("");
   const flash = useToast();
@@ -109,19 +110,6 @@ export function YouRoute() {
   const folders = saved.data?.folders ?? [];
   const items = saved.data?.items ?? [];
 
-  async function toggleInterest(subject: Subject) {
-    const current = reader?.interests ?? [];
-    const next = current.includes(subject)
-      ? current.filter((value) => value !== subject)
-      : [...current, subject];
-    await update({ interests: next });
-    flash(
-      next.length
-        ? `Your feed leads with ${next.length} ${next.length === 1 ? "subject" : "subjects"}`
-        : "Personalisation off, newest first",
-    );
-  }
-
   return (
     <main className={WIDE_PAGE}>
       <Link to="/" className={PAGE_BACK_LINK}>
@@ -134,9 +122,7 @@ export function YouRoute() {
           <div>
             <h1 className={PROFILE_NAME}>{reader?.displayName}</h1>
             <div className={PROFILE_META}>
-              {reader?.interests.length
-                ? reader.interests.map((s) => SUBJECT_LABELS[s]).join(" · ")
-                : "No interests picked yet"}
+              {reader?.personalised ? "Personalised feed" : "Feed is newest first"}
               {reader?.newsletter ? ", newsletter on" : ""}
             </div>
           </div>
@@ -153,22 +139,7 @@ export function YouRoute() {
         </button>
       </div>
 
-      <div className={FIELD_LABEL}>Interests</div>
-      <div className={`${CHIP_ROW} mb-8`}>
-        {SUBJECTS.map((subject) => {
-          const on = reader?.interests.includes(subject) ?? false;
-          return (
-            <button
-              key={subject}
-              onClick={() => void toggleInterest(subject)}
-              aria-pressed={on}
-              className={chip(on)}
-            >
-              {SUBJECT_LABELS[subject]}
-            </button>
-          );
-        })}
-      </div>
+      <ContentPreferences />
 
       <div className={FIELD_LABEL}>Folders</div>
       <div className={CHIP_ROW}>
@@ -250,6 +221,57 @@ export function YouRoute() {
       <SuggestTopic />
       <YourData />
     </main>
+  );
+}
+
+function ContentPreferences() {
+  const { reader, saveQuiz } = useReader();
+  const openQuiz = useOnboarding();
+  const flash = useToast();
+  const [busy, setBusy] = useState(false);
+  const answered = reader?.personalised ?? false;
+
+  async function clear() {
+    setBusy(true);
+    try {
+      const { version } = await fetchQuiz();
+      await saveQuiz({ onboardingVersion: version, ...NO_ANSWERS });
+      flash("Answers cleared. Your feed is newest first");
+    } catch {
+      flash("Could not clear your answers. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="content-preferences" className="mb-10">
+      <h2 id="content-preferences" className={DATA_TITLE}>
+        Content preferences
+      </h2>
+      <p className={DATA_BODY}>
+        {answered
+          ? "Articles that fit what you picked come first in your feed. Nothing is hidden."
+          : "Tell us what interests you and matching articles come first in your feed. Nothing is hidden."}
+      </p>
+      <div className={DATA_ACTIONS}>
+        <button type="button" onClick={openQuiz} disabled={busy} className={PILL_BUTTON}>
+          {answered ? "Edit preferences" : "Choose preferences"}
+        </button>
+        {/* Not tied to `answered`: a pick that is switched off orders nothing but is still
+            stored. Not while the quiz is waiting: the server wants an answer first. */}
+        {reader && !reader.onboardingRequired ? (
+          <button
+            type="button"
+            onClick={() => void clear()}
+            disabled={busy}
+            className={PILL_BUTTON}
+          >
+            {busy ? "Clearing…" : "Clear my answers"}
+          </button>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -500,7 +522,7 @@ function YourData() {
       {confirming ? (
         <form onSubmit={onDelete} className={DELETE_FORM}>
           <p className={DATA_BODY}>
-            This erases your account, folders and saved articles straight away and
+            This erases your account, preferences, folders and saved articles straight away and
             cannot be undone. Enter your password to confirm.
           </p>
           <label>
@@ -567,7 +589,7 @@ function GuestState() {
         <p className={GUEST_TITLE}>You are browsing as a guest.</p>
         <p className={GUEST_BODY}>
           Everything on the feed is readable without an account. An account
-          keeps your folders across devices and moves the subjects you care
+          keeps your folders across devices and moves what you care
           about to the top, without hiding anything else.
         </p>
         <button type="button" onClick={() => openLogin("signup")} className={PILL_BUTTON}>

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -29,6 +30,7 @@ from app.domain.enums import (
     ArticleStatus,
     StudyType,
     Subject,
+    TaxonomyType,
     UserRole,
     Verdict,
 )
@@ -42,6 +44,7 @@ from app.security.auth import (
     hash_password,
 )
 from app.services.feed import FeedService
+from app.services.onboarding import ReaderPick
 from app.services.reader import DEFAULT_FOLDER_NAME, ReaderError, ReaderService
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or get_settings().database_url
@@ -131,14 +134,11 @@ async def _make_published_article(
     return article_id, slug
 
 
-async def _make_reader(
-    session: AsyncSession, interests: list[Subject] | None = None
-) -> Any:
+async def _make_reader(session: AsyncSession) -> Any:
     return await ReaderService(session).signup(
         email=f"reader-{uuid.uuid4().hex[:8]}@example.com",
         password="a-sufficiently-long-password",
         display_name="Maya",
-        interests=interests or [],
     )
 
 
@@ -213,20 +213,6 @@ async def test_a_second_signup_for_the_same_email_is_refused(
     assert isinstance(refused.value.__cause__, IntegrityError) is raced
     # The savepoint did its job: the session is still usable afterwards.
     assert await service.get(reader.id)
-
-
-async def test_clearing_interests_is_distinct_from_omitting_them(
-    session: AsyncSession,
-) -> None:
-    """An empty list turns personalisation off; ``None`` leaves it alone."""
-    reader = await _make_reader(session, [Subject.SUPPLEMENTS])
-    service = ReaderService(session)
-
-    unchanged = await service.update_profile(reader.id, newsletter=True)
-    assert list(unchanged.interests) == [Subject.SUPPLEMENTS]
-
-    cleared = await service.update_profile(reader.id, interests=[])
-    assert list(cleared.interests) == []
 
 
 # --- folders and saves -----------------------------------------------------
@@ -310,13 +296,13 @@ async def test_the_last_folder_cannot_be_deleted(session: AsyncSession) -> None:
 # --- the personalised feed -------------------------------------------------
 
 
-async def test_interests_reorder_the_feed_without_hiding_anything(
+async def test_picks_reorder_the_feed_without_hiding_anything(
     session: AsyncSession,
 ) -> None:
     """The whole point of tiering rather than filtering.
 
     A reader who picks one subject must still be able to reach every other
-    article — including the unclassified ones, which no interest can ever
+    article — including the unclassified ones, which no subject can ever
     match and which a filter would make permanently invisible.
     """
     await _make_published_article(session, subject=Subject.NUTRITION)
@@ -324,13 +310,12 @@ async def test_interests_reorder_the_feed_without_hiding_anything(
     _, unclassified = await _make_published_article(session)
     await session.flush()
 
-    items, _ = await FeedService(session).page(
-        limit=50, interests=[Subject.FITNESS]
-    )
+    pick = ReaderPick(TaxonomyType.TOPIC, "", (Subject.FITNESS,), 1.0, datetime.now(UTC))
+    items, _ = await FeedService(session).page(limit=50, picks=[pick])
     slugs = [item["slug"] for item in items]
 
     assert slugs[0] == wanted, "the picked subject leads"
-    assert unclassified in slugs, "nothing is hidden by having an interest"
+    assert unclassified in slugs, "nothing is hidden by picking something"
 
 
 async def test_the_feed_serves_the_derived_card_image(session: AsyncSession) -> None:

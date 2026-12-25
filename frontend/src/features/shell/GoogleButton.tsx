@@ -125,14 +125,16 @@ export function GoogleButton({
 
 /**
  * The notice at the point of collection, as on the sign-up form: a first Google sign-in
- * creates an account. Shown at the foot of the popup, only when Google is on.
+ * creates an account, and the onboarding quiz that follows shows no notice of its own.
+ * Shown at the foot of the popup, only when Google is on.
  */
 export function GoogleNotice({ onLeave }: { onLeave: () => void }) {
   if (!useGoogleClientId()) return null;
   return (
     <p className={FORM_NOTE}>
-      New here? Continuing with Google creates your account from your Google name and email,
-      and you agree to the{" "}
+      New here? Continuing with Google creates your account from your Google name and email.
+      An optional quiz follows; its answers only order your feed, and some can hint at your
+      health. By continuing you agree to the{" "}
       <Link to="/terms" onClick={onLeave} className="underline">
         terms
       </Link>

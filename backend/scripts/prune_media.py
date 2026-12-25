@@ -1,4 +1,4 @@
-"""Delete stored images that no article references any more.
+"""Delete stored images that nothing references any more.
 
     python -m scripts.prune_media                 # dry run: what would go
     python -m scripts.prune_media --apply         # delete
@@ -17,7 +17,8 @@ lives only there) and ``card_image`` — and it is older than the grace period.
 The grace period covers the one legitimate unreferenced state: a reviewer has
 uploaded an image and the autosave that puts it in ``edited_content`` has not
 landed yet. Rejected and validation-failed articles count as references too:
-their documents are kept, and a picture they show must keep resolving.
+their documents are kept, and a picture they show must keep resolving. So do the
+pictures on the onboarding quiz's options (``taxonomy_items.image``).
 
 Dry by default, like every maintenance script here.
 """
@@ -30,10 +31,11 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import cast, delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.types import Text
 
 from app.db import dispose_engine, get_session_factory
-from app.domain.models import Article, MediaObject
+from app.domain.models import Article, MediaObject, TaxonomyItem
 
 #: A stored path's shard and digest tail, anywhere in a JSON document.
 _PATH_RE = re.compile(r"/api/media/([0-9a-f]{2})/([0-9a-f]{62})\.")
@@ -48,20 +50,25 @@ def referenced_digests(documents: list[str]) -> set[str]:
     return found
 
 
+async def referencing_texts(session: AsyncSession) -> list[str]:
+    """Every stored value that can hold an image path."""
+    rows = await session.execute(
+        select(
+            cast(Article.original_content, Text),
+            cast(Article.edited_content, Text),
+            cast(Article.generated_imagery, Text),
+            Article.card_image,
+        )
+    )
+    options = await session.scalars(select(TaxonomyItem.image))
+    return [text for row in rows for text in row if text] + [src for src in options if src]
+
+
 async def run(*, apply: bool, grace_days: int) -> int:
     factory = get_session_factory()
     cutoff = datetime.now(UTC) - timedelta(days=grace_days)
     async with factory() as session:
-        rows = await session.execute(
-            select(
-                cast(Article.original_content, Text),
-                cast(Article.edited_content, Text),
-                cast(Article.generated_imagery, Text),
-                Article.card_image,
-            )
-        )
-        documents = [text for row in rows for text in row if text]
-        referenced = referenced_digests(documents)
+        referenced = referenced_digests(await referencing_texts(session))
 
         stored = (
             await session.execute(

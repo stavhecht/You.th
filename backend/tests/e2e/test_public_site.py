@@ -191,10 +191,12 @@ async def test_a_signed_in_reader_sees_their_subjects_first_but_never_fewer(
             "email": "fit@e2e.test",
             "password": "Reader-password-1",
             "displayName": "F",
-            "interests": ["fitness"],
         },
     )
     me = {"Authorization": f"Bearer {signup.json()['access_token']}"}
+
+    quiz = {"onboardingVersion": 1, "topics": ["fitness"]}
+    assert client.post("/api/readers/me/onboarding", json=quiz, headers=me).status_code == 200
 
     personal = client.get("/api/feed", headers=me).json()["items"]
     assert personal[0]["slug"] == fitness  # their subject leads

@@ -145,10 +145,10 @@ path, never from the caller.
 
 A reader account does three things and no more:
 
-- **Orders the feed.** Interests add a leading sort tier — the subjects you
-  picked first, everything else below. Never a filter: an account must not
+- **Orders the feed.** The onboarding quiz adds a leading sort tier — what fits
+  your answers first, everything else below. Never a filter: an account must not
   quietly shrink the world, and filtering would make every *unclassified*
-  article invisible to anyone with an interest set.
+  article invisible to anyone who picked something.
 - **Keeps folders.** A shelf that survives the browser, which is the whole
   reason it is an account rather than `localStorage`.
 - **Records a newsletter opt-in.** A boolean. Nothing sends anything yet, and

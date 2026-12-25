@@ -1,6 +1,7 @@
 /**
  * The sign-up form, shown by the popup (`LoginPopup`). It asks for the account
- * only: what the reader wants to see is picked after it exists, not here.
+ * only: what the reader wants to see is asked right after, by the onboarding quiz,
+ * which opens itself for any new account (`features/onboarding`), Google's included.
  */
 
 import { useState, type FormEvent } from "react";
@@ -20,7 +21,6 @@ import {
   FORM_NOTE,
   SUBMIT_BUTTON,
 } from "@/features/shell/pageStyles";
-import { useToast } from "@/features/shell/toast";
 import { ApiError } from "@/lib/api/client";
 import { EMAIL_HINT, isEmail } from "@/lib/email";
 import { passwordProblem } from "@/lib/password";
@@ -40,7 +40,6 @@ export function SignupForm({
   onLeave: () => void;
 }) {
   const { signup } = useReader();
-  const flash = useToast();
 
   // Unticked until the reader ticks it. A pre-ticked box is not consent,
   // not under Israel's anti-spam law (s.30A requires explicit consent) and not
@@ -81,7 +80,6 @@ export function SignupForm({
     setBusy(true);
     try {
       await signup({ email, password, displayName, newsletter });
-      flash("Welcome, your feed is everything, newest first");
       onDone();
     } catch (caught) {
       setError(readable(caught));
@@ -176,7 +174,7 @@ export function SignupForm({
       </label>
 
       <button type="submit" disabled={busy} className={SUBMIT_BUTTON}>
-        {busy ? "One moment…" : "Build my feed →"}
+        {busy ? "One moment…" : "Create account →"}
       </button>
 
       {error ? (
@@ -186,11 +184,13 @@ export function SignupForm({
       ) : null}
 
       {/* The notice at the point of collection (Israeli PPL s.11, GDPR
-          Art 13): what is collected, what for, and where the rest is. */}
+          Art 13): what is collected, what for, and where the rest is. It covers the
+          onboarding quiz too, which shows no notice of its own; so does GoogleNotice. */}
       <p className={COLLECTION_NOTICE}>
-        We use your email, name and password to run your account, and your
-        subjects and saves to order your feed, nothing else, and we never
-        sell them. You can download or delete it all from your profile.
+        We use your email, name and password to run your account, your saves to keep
+        your shelf, and your quiz answers to order your feed, nothing else, and we never
+        sell them. The quiz is optional, and some answers can hint at your health. You can
+        download or delete it all from your profile.
         By creating an account you agree to the{" "}
         <Link to="/terms" onClick={onLeave} className="underline">
           terms

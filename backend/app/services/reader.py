@@ -21,7 +21,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -29,8 +28,15 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.enums import ArticleStatus, Subject
-from app.domain.models import Article, Reader, ReaderFolder, ReaderSave
+from app.domain.enums import ArticleStatus
+from app.domain.models import (
+    Article,
+    Reader,
+    ReaderFolder,
+    ReaderSave,
+    ReaderTaxonomySelection,
+    TaxonomyItem,
+)
 from app.security.auth import hash_password
 from app.security.google import GoogleIdentity
 
@@ -65,7 +71,6 @@ class ReaderService:
         email: str,
         password: str,
         display_name: str,
-        interests: Sequence[Subject] = (),
         newsletter: bool = False,
     ) -> Reader:
         """Create an account and its first folder.
@@ -81,7 +86,6 @@ class ReaderService:
             # ~33 ms of Argon2; on the loop it would stall every other request.
             password_hash=await asyncio.to_thread(hash_password, password),
             display_name=display_name.strip(),
-            interests=list(interests),
             newsletter=newsletter,
         )
         try:
@@ -173,21 +177,12 @@ class ReaderService:
         reader_id: str,
         *,
         display_name: str | None = None,
-        interests: Sequence[Subject] | None = None,
         newsletter: bool | None = None,
     ) -> Reader:
-        """Patch semantics: ``None`` means "leave it alone".
-
-        An empty ``interests`` list is therefore a real instruction — clear
-        them — and distinct from omitting the field. That distinction matters
-        because clearing interests is how a reader turns personalisation off,
-        and collapsing it into "unset" would make that impossible.
-        """
+        """Patch semantics: ``None`` means "leave it alone"."""
         reader = await self.get(reader_id)
         if display_name is not None:
             reader.display_name = display_name.strip()
-        if interests is not None:
-            reader.interests = list(interests)
         if newsletter is not None:
             reader.newsletter = newsletter
         await self._session.flush()
@@ -232,7 +227,21 @@ class ReaderService:
                 {"article": row.slug, "headline": row.headline, "saved_at": row.created_at}
             )
 
+        preferences = await self._session.execute(
+            select(
+                TaxonomyItem.type,
+                TaxonomyItem.label,
+                ReaderTaxonomySelection.weight,
+                ReaderTaxonomySelection.source,
+                ReaderTaxonomySelection.updated_at,
+            )
+            .join(ReaderTaxonomySelection, ReaderTaxonomySelection.item_id == TaxonomyItem.id)
+            .where(ReaderTaxonomySelection.reader_id == reader_id)
+            .order_by(TaxonomyItem.type, TaxonomyItem.sort_order)
+        )
+
         return {
+            "content_preferences": [dict(row._mapping) for row in preferences.all()],
             "account": {
                 column.name: getattr(reader, column.key)
                 for column in Reader.__table__.columns
@@ -249,12 +258,13 @@ class ReaderService:
         }
 
     async def delete_account(self, reader_id: str) -> None:
-        """Erase the account: the ``readers`` row, its folders and its saves.
+        """Erase the account: the ``readers`` row, its folders, saves and preferences.
 
         A hard delete, not ``is_active = false``. A deactivated row still holds
-        the email, name and interests, which is exactly what an erasure request
-        asks us to stop holding. Folders and saves go with it through
-        ``ON DELETE CASCADE`` (``reader_folders``, ``reader_saves``); nothing
+        the email, name and preferences, which is exactly what an erasure request
+        asks us to stop holding. Folders, saves and onboarding selections go with it
+        through ``ON DELETE CASCADE`` (``reader_folders``, ``reader_saves``,
+        ``reader_taxonomy_selections``); nothing
         else references ``readers``, so no published article or audit trail is
         touched.
 

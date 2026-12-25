@@ -38,7 +38,7 @@ popup open. The popup is a native `<dialog>`; a backdrop click closes it only wh
 also went *down* on the backdrop, because a drag out of a field lands on the dialog too and
 lost the typed password. Google's button needs `accounts.google.com/gsi/` in the production
 CSP (`ops/Caddyfile`, script/style/connect/frame); without it the button fails only in
-production, and the browser tests run with `GOOGLE_CLIENT_ID=""` so they never load it. The review desk is at **`/review`**, is lazy-loaded, and renders `ReviewHeader`
+production, and the browser tests replace that script (`e2e/fixtures.ts`), so they never load it. The review desk is at **`/review`**, is lazy-loaded, and renders `ReviewHeader`
 instead. Nothing public links to it. That is chrome and discoverability, *not* access control:
 a URL is not a secret, and what actually keeps readers out is `RequireAuth` plus the
 router-level bearer check on every `/api/console/*` route. Public routes must never import
@@ -106,7 +106,7 @@ what is under 44 px as an annotation, not a failure — the pills are 36–40 px
 tap area counts an absolutely placed `::after` (how the header's menu, avatar and theme
 icons, the hero's pause button and the password eye reach ~44 px without looking bigger)
 and a checkbox is measured by its `<label>`. The footer links were 18 px tall; they are 44 px
-rows now. *axe*: no WCAG AA violation on eight public pages and the open sign-in popup in **both themes** — the
+rows now. *axe*: no WCAG AA violation on eight public pages, the open sign-in popup and the onboarding quiz in **both themes** — the
 `/accessibility` statement promises AA contrast in light and dark, and axe found the dark
 `--ew-ink-3` at 4.44:1 on a feed tile (now `#9c958e`, 4.7:1). Retuning `youth.css` is what
 this catches. *Script weight*: `/` loads under 650 KB of JavaScript (measured 436,563 bytes;
@@ -133,6 +133,30 @@ that opens across the bar on focus (`SEARCH_FORM`). **The contact page is the ge
 only; "Suggest a topic" lives on `/you`**, for signed-in readers (the API refuses it signed
 out). The review desk's bar keeps the mark centred below `sm`, with a smaller mark and the tag
 wrapped to two lines, and drops the reviewer's name and the public-feed link (`WIDE_ONLY`).
+
+## Onboarding quiz
+
+**`features/onboarding/`** (2026-12-25): four steps in a dialog, all content from
+`GET /api/onboarding/config`; never write an option, limit or question into the frontend.
+`OnboardingProvider` (inside `PublicLayout`) decides when, `Quiz.tsx` draws, `rules.ts` holds the
+rules without React. The profile's "Edit preferences" opens the same window.
+- **It opens from `reader.onboardingRequired`, not from the sign-up form**, so a Google sign-up, a
+  refresh and another device all get it. Not over the pages in `NOT_OVER`, and only once the
+  questions have loaded: a failed load shows nothing and blocks nothing.
+- **Skip is an answer, close is "later".** Skip is saved on the account; close (or Escape) keeps the
+  draft and the quiz returns on the next page load. A click outside does nothing.
+- **The draft (`youth.onboarding.draft`) can reveal health interests**: first run only, tied to the
+  reader's id, removed when a loaded account no longer needs the quiz (so finishing on a phone
+  clears the laptop) and in `forgetToken()`. The privacy page names the key.
+- Steps 1-3 depend on each other, so answers are pruned on the way out (`prune`), never trimmed to
+  a limit. "Clear my answers" is its own button because the quiz asks for at least one area,
+  and it does not depend on `personalised`: a switched-off pick orders nothing but is still stored.
+- A group with no pictures at all drops the picture space; one missing picture leaves a plain tile.
+- Never put `flex` or `grid` on a `<dialog>`: it shows the closed one.
+- `features/onboarding/quiz.ts` cannot exist beside `Quiz.tsx`: macOS ignores the case.
+
+**Browser tests: `signUp()` skips the quiz, `signUpToQuiz()` leaves it open.** Each test sends its own
+`X-Forwarded-For`, because sign-ups are limited to ten per address in five minutes.
 
 ## Editor block types
 

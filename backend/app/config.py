@@ -589,6 +589,20 @@ class Settings(BaseSettings):
     #: Authorized JavaScript origins must list the site (PUBLIC_SITE_URL).
     google_client_id: str = ""
 
+    # --- feed personalisation ---
+    #: What a reader's Personal Configuration adds to an article's place in their
+    #: feed (``services/feed.py::_preference_score``). Order only: nothing is
+    #: hidden, and no evidence grade or verdict is read. Applied when the feed is
+    #: read, so a change reaches selections already made.
+    feed_topic_weight: float = Field(default=1.0, ge=0, le=10)
+    feed_subtopic_weight: float = Field(default=2.0, ge=0, le=10)
+    feed_trend_weight: float = Field(default=1.5, ge=0, le=10)
+    #: A picked trend fades to half over this many days, and stays there.
+    feed_trend_half_life_days: float = Field(default=30.0, gt=0)
+    #: How much more a matching article counts when its claims fit a goal the
+    #: reader picked: 0.25 is a quarter more. Never enough on its own to match.
+    feed_goal_boost: float = Field(default=0.25, ge=0, le=1)
+
     # --- article media ---
     #: Per-file ceiling. Generous for a photo, small enough that a stray upload
     #: cannot bloat the database or the request buffer. The reviewer sees the

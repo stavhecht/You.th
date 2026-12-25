@@ -106,7 +106,7 @@ class Subject(StrEnum):
     The one chromatic axis in the product: colour says *what area* an article
     belongs to, never how it scored (see the frontend's ``subject.ts``). It is
     also the feed's browse axis — the drawer narrows the feed to one category,
-    and a reader's interests lift categories to the top. Set by a reviewer and
+    and some of the onboarding quiz's areas match on it. Set by a reviewer and
     deliberately not inferred — ``product`` is free text, and a guessed
     category would put a confident colour on an unchecked classification.
 
@@ -129,6 +129,27 @@ class Subject(StrEnum):
     GENERAL_HEALTH = "general_health"
     WELLNESS = "wellness"
     OTHER = "other"
+
+
+class TaxonomyType(StrEnum):
+    """What one option of the Personal Configuration quiz is. One quiz step each."""
+
+    TOPIC = "topic"
+    SUBTOPIC = "subtopic"
+    GOAL = "goal"
+    TREND = "trend"
+
+
+class SelectionSource(StrEnum):
+    """How a reader's selection came about.
+
+    ``IMPLICIT_BEHAVIOR`` is reserved: nothing writes it, because the privacy
+    page says we do not build a profile from what people read.
+    """
+
+    ONBOARDING = "onboarding"
+    EXPLICIT_EDIT = "explicit_edit"
+    IMPLICIT_BEHAVIOR = "implicit_behavior"
 
 
 class ImageFrame(StrEnum):

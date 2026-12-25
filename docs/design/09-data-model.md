@@ -8,8 +8,11 @@ Full DDL: `backend/migrations/0001_initial.sql`. Shape:
   fields, `subject`, `validation_report` (JSONB), `reviewed_by`, `reviewed_at`,
   `published_at`.
 - **`readers`** — public accounts. `email`, `password_hash` (same Argon2id hasher as `users`),
-  `display_name`, `interests subject[]`, `newsletter`. Separate from `users` for the reason in
+  `display_name`, `newsletter`, `onboarding_version` (asked), `onboarding_completed_at`
+  (finished). `interests subject[]` is unused since 0003. Separate from `users` for the reason in
   §3.2.
+- **`taxonomy_items`** / **`goal_taxonomy_map`** / **`reader_taxonomy_selections`** — the
+  onboarding quiz's options, which areas offer which goals, and what each reader picked.
 - **`reader_folders`** / **`reader_saves`** — one shelf per folder. See below for the two
   constraints that carry the behaviour.
 - **`contact_requests`** — `kind`, `name`, `email`, `link`, `note`, `created_at`. Written
@@ -30,12 +33,12 @@ classification. It stays nullable everywhere: an unclassified article renders in
 under "Everything", which is the design's resting state rather than a gap, so it must never
 block publishing.
 
-**Interests reorder the feed; they never filter it.** `FeedService.page` gains a leading sort
-tier — 0 for a subject the reader picked, 1 for everything else — and the rest follows below.
+**What a reader picks reorders the feed; it never filters it.** `FeedService.page` gains a leading
+sort tier — how well each article fits the picks, never its verdict or grade — and the rest follows below.
 Filtering would let an account quietly shrink the world, and it would make every *unclassified*
-article permanently invisible to anyone with an interest set. The cost is that the tiered sort
-cannot use `articles_feed_idx`, because the leading key is a `CASE` expression; the tier is
-therefore skipped entirely for a reader with no interests, which is every anonymous request.
+article permanently invisible to anyone who picked something. The cost is that the tiered sort
+cannot use `articles_feed_idx`, because the leading key is computed per article; the tier is
+therefore skipped entirely for a reader who picked nothing, which is every anonymous request.
 The keyset cursor encodes the tier as well as `(published_at, id)`, so signing in or out
 mid-scroll hands back a cursor the other mode can still read. If personalised paging ever
 becomes hot the fix is a materialised tier column, not a different sort.

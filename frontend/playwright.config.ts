@@ -41,7 +41,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `${python} -m uvicorn app.main:app --port 8001`,
+      command: `${python} -m uvicorn tests.e2e.browser_app:app --port 8001`,
       cwd: "../backend",
       url: "http://localhost:8001/api/healthz",
       reuseExistingServer: false,
@@ -54,8 +54,12 @@ export default defineConfig({
         // Signup mails a confirmation link; the browser tests sign up dozens of
         // made-up readers and must not mail any of them.
         SMTP_PASSWORD: "",
-        // No Google button: the tests must not load accounts.google.com.
-        GOOGLE_CLIENT_ID: "",
+        // Not a real one. Google itself is replaced on both sides: its script in
+        // e2e/fixtures.ts, its token check in backend/tests/e2e/browser_app.py.
+        GOOGLE_CLIENT_ID: "e2e",
+        // Believe the address each test says it comes from (e2e/fixtures.ts). The
+        // preview server connects over either loopback.
+        FORWARDED_ALLOW_IPS: "127.0.0.1,::1",
       },
     },
     {

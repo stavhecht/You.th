@@ -471,11 +471,52 @@ export interface Reader {
   id: string;
   email: string;
   displayName: string;
-  /** Subjects lifted to the top of this reader's feed. Never a filter. */
-  interests: Subject[];
   newsletter: boolean;
   /** They opened the link mailed to `email`. Needed to suggest a topic. */
   emailVerified: boolean;
+  /** Neither finished nor skipped the current onboarding quiz. */
+  onboardingRequired: boolean;
+  /** Something they picked orders their feed. Never a filter. */
+  personalised: boolean;
+}
+
+export type QuizStepType = "topic" | "subtopic" | "goal" | "trend";
+
+export interface QuizStep {
+  type: QuizStepType;
+  question: string;
+  hint: string;
+  min: number;
+  /** null: no limit. */
+  max: number | null;
+  /** Subtopics only: the limit inside each area. */
+  maxPerTopic: number | null;
+  skippable: boolean;
+}
+
+export interface QuizOption {
+  slug: string;
+  label: string;
+  image: string | null;
+}
+
+/** The onboarding quiz, whole. Every list is in display order. */
+export interface QuizConfig {
+  version: number;
+  steps: QuizStep[];
+  topics: QuizOption[];
+  subtopics: (QuizOption & { topic: string })[];
+  /** `topics` decide whether a goal is offered, `subtopics` whether it comes first. */
+  goals: (QuizOption & { topics: string[]; subtopics: string[] })[];
+  trends: QuizOption[];
+}
+
+/** Picked slugs, by step. */
+export interface QuizAnswers {
+  topics: string[];
+  subtopics: string[];
+  goals: string[];
+  trends: string[];
 }
 
 export interface Folder {

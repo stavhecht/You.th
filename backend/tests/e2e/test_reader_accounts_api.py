@@ -39,7 +39,6 @@ def _signup(client: Any, email: str, **extra: Any) -> dict[str, str]:
         ("email", "not-an-email"),
         ("email", "two@@example.com"),
         ("displayName", ""),
-        ("interests", ["astrology"]),
     ],
 )
 def test_signup_refuses_bad_input(client: Any, field: str, value: Any) -> None:
@@ -67,14 +66,11 @@ def test_signing_in_works_and_failures_do_not_say_why(client: Any) -> None:
 
 
 def test_profile_updates_are_patches(client: Any) -> None:
-    me = _signup(client, "pat@e2e.test", interests=["fitness", "sleep_recovery"])
+    me = _signup(client, "pat@e2e.test")
     client.patch("/api/readers/me", json={"newsletter": True}, headers=me)
+    client.patch("/api/readers/me", json={"displayName": "Pat"}, headers=me)
     profile = client.get("/api/readers/me", headers=me).json()
-    assert profile["newsletter"] is True
-    assert set(profile["interests"]) == {"fitness", "sleep_recovery"}  # untouched
-
-    client.patch("/api/readers/me", json={"interests": []}, headers=me)  # [] clears
-    assert client.get("/api/readers/me", headers=me).json()["interests"] == []
+    assert (profile["displayName"], profile["newsletter"]) == ("Pat", True)
 
 
 # --- shelves -----------------------------------------------------------------

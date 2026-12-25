@@ -28,7 +28,9 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { clearDraft } from "@/features/onboarding/draft";
 import { setReaderToken } from "@/lib/api/client";
+import { submitQuiz, type QuizSubmission } from "@/lib/api/onboarding";
 import {
   fetchMe,
   googleSignIn,
@@ -36,7 +38,7 @@ import {
   signup as signupRequest,
   updateMe as updateMeRequest,
 } from "@/lib/api/reader";
-import type { Reader, Subject } from "@/types/api";
+import type { Reader } from "@/types/api";
 
 const TOKEN_KEY = "youth.reader.token";
 
@@ -44,7 +46,6 @@ export interface SignupInput {
   email: string;
   password: string;
   displayName: string;
-  interests: Subject[];
   newsletter: boolean;
 }
 
@@ -55,11 +56,9 @@ interface ReaderAuthState {
   login: (email: string, password: string) => Promise<void>;
   loginWithGoogle: (credential: string) => Promise<void>;
   signup: (input: SignupInput) => Promise<void>;
-  update: (patch: {
-    displayName?: string;
-    interests?: Subject[];
-    newsletter?: boolean;
-  }) => Promise<void>;
+  update: (patch: { displayName?: string; newsletter?: boolean }) => Promise<void>;
+  /** Save, clear or skip the onboarding quiz. */
+  saveQuiz: (submission: QuizSubmission) => Promise<void>;
   logout: () => void;
 }
 
@@ -145,14 +144,16 @@ export function ReaderAuthProvider({ children }: { children: ReactNode }) {
   );
 
   const update = useCallback(
-    async (patch: {
-      displayName?: string;
-      interests?: Subject[];
-      newsletter?: boolean;
-    }) => {
-      const next = await updateMeRequest(patch);
-      setReader(next);
-      // Interests reorder the feed server-side, so the cached pages are stale
+    async (patch: { displayName?: string; newsletter?: boolean }) => {
+      setReader(await updateMeRequest(patch));
+    },
+    [],
+  );
+
+  const saveQuiz = useCallback(
+    async (submission: QuizSubmission) => {
+      setReader(await submitQuiz(submission));
+      // The answers order the feed server-side, so the cached pages are stale
       // the moment they change.
       void queryClient.invalidateQueries({ queryKey: ["feed"] });
     },
@@ -176,9 +177,10 @@ export function ReaderAuthProvider({ children }: { children: ReactNode }) {
       loginWithGoogle,
       signup,
       update,
+      saveQuiz,
       logout,
     }),
-    [reader, status, login, loginWithGoogle, signup, update, logout],
+    [reader, status, login, loginWithGoogle, signup, update, saveQuiz, logout],
   );
 
   return (
@@ -187,6 +189,7 @@ export function ReaderAuthProvider({ children }: { children: ReactNode }) {
 }
 
 function forgetToken(): void {
+  clearDraft();
   try {
     localStorage.removeItem(TOKEN_KEY);
   } catch {

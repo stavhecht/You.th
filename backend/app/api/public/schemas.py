@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.api.schemas_base import CamelModel, EmailAddress, UuidStr
-from app.domain.enums import ContactKind, StudyType, Subject, Verdict
+from app.domain.enums import ContactKind, StudyType, Subject, TaxonomyType, Verdict
 
 
 class SourceOut(CamelModel):
@@ -160,7 +160,6 @@ class SignupRequest(CamelModel):
     #: classic tell that something downstream is storing the plaintext.
     password: str = Field(min_length=8, max_length=200)
     display_name: str = Field(min_length=1, max_length=80)
-    interests: list[Subject] = Field(default_factory=list)
     newsletter: bool = False
 
     @field_validator("password")
@@ -217,10 +216,80 @@ class ReaderOut(CamelModel):
     id: str
     email: str
     display_name: str
-    interests: list[Subject]
     newsletter: bool
     #: They opened the link mailed to ``email``.
     email_verified: bool = False
+    #: Open the onboarding quiz: neither finished nor skipped yet.
+    onboarding_required: bool
+    #: Something they picked orders their feed.
+    personalised: bool
+
+
+class OnboardingStepOut(CamelModel):
+    type: TaxonomyType
+    question: str
+    hint: str
+    min: int
+    max: int | None
+    #: Subtopics only: the limit inside each area.
+    max_per_topic: int | None
+    skippable: bool
+
+
+class OnboardingOptionOut(CamelModel):
+    slug: str
+    label: str
+    #: A ``/api/media`` path, or null for an option without a picture.
+    image: str | None
+
+
+class OnboardingSubtopicOut(OnboardingOptionOut):
+    topic: str
+
+
+class OnboardingGoalOut(OnboardingOptionOut):
+    #: Offered when any of these is picked.
+    topics: list[str]
+    #: Listed first when any of these is.
+    subtopics: list[str]
+
+
+class OnboardingConfigOut(CamelModel):
+    """The whole quiz. Every list is in display order."""
+
+    version: int
+    steps: list[OnboardingStepOut]
+    topics: list[OnboardingOptionOut]
+    subtopics: list[OnboardingSubtopicOut]
+    goals: list[OnboardingGoalOut]
+    trends: list[OnboardingOptionOut]
+
+
+class OnboardingSelectionsOut(CamelModel):
+    topics: list[str]
+    subtopics: list[str]
+    goals: list[str]
+    trends: list[str]
+
+
+#: Far above any real answer; stops a request carrying a megabyte of slugs.
+_Slugs = Annotated[list[Annotated[str, Field(max_length=64)]], Field(max_length=100)]
+
+
+class OnboardingRequest(CamelModel):
+    onboarding_version: int
+    topics: _Slugs = Field(default_factory=list)
+    subtopics: _Slugs = Field(default_factory=list)
+    goals: _Slugs = Field(default_factory=list)
+    trends: _Slugs = Field(default_factory=list)
+    #: Skipped the whole quiz: remember that, and leave every selection alone.
+    skipped: bool = False
+
+    @model_validator(mode="after")
+    def _a_skip_carries_no_answers(self) -> OnboardingRequest:
+        if self.skipped and (self.topics or self.subtopics or self.goals or self.trends):
+            raise ValueError("a skipped quiz carries no selections")
+        return self
 
 
 class VerifyEmailRequest(CamelModel):
@@ -228,14 +297,9 @@ class VerifyEmailRequest(CamelModel):
 
 
 class UpdateReaderRequest(CamelModel):
-    """Patch semantics: an omitted field is left alone.
-
-    An empty ``interests`` list is therefore a real instruction — turn
-    personalisation off — and is distinct from not sending the field.
-    """
+    """Patch semantics: an omitted field is left alone."""
 
     display_name: str | None = Field(default=None, min_length=1, max_length=80)
-    interests: list[Subject] | None = None
     newsletter: bool | None = None
 
 

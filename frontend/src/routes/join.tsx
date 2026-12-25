@@ -1,11 +1,10 @@
 /**
- * "Choose your feed" - sign up. Signing in is the popup (`LoginPopup`), not a
- * page. The interests are picked *before* the account exists and posted with it, so the
- * first feed a new reader sees is already ordered around what they asked for,
- * which is the only thing that makes picking them feel like it did anything.
+ * Sign up. Signing in is the popup (`LoginPopup`), not a page. What the reader is
+ * interested in is asked right after, by the onboarding quiz, which opens itself
+ * for any new account (`features/onboarding`), Google's included.
  *
  * The panel on the right says what an account does, in three claims that are
- * all literally true of the implementation: interests reorder the feed
+ * all literally true of the implementation: the answers reorder the feed
  * (`FeedService.page`), folders persist server-side (`reader_folders`), and the
  * newsletter is a stored opt-in. Nothing here promises a notification, because
  * nothing sends one.
@@ -15,16 +14,13 @@ import { usePageMeta } from "@/lib/usePageMeta";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { SUBJECTS, SUBJECT_LABELS } from "@/features/evidence/subject";
 import { useReader } from "@/features/reader/auth";
 import { PasswordChecklist, RevealToggle } from "@/features/reader/PasswordParts";
 import { useLoginPopup } from "@/features/shell/LoginPopup";
-import { useToast } from "@/features/shell/toast";
 import {
   CHECKBOX,
   CHECKBOX_LABEL,
   CHECKBOX_ROW,
-  CHIP_ROW,
   COLLECTION_NOTICE,
   FIELD,
   FIELD_LABEL,
@@ -44,12 +40,10 @@ import {
   SPLIT,
   SUBMIT_BUTTON,
   WIDE_PAGE,
-  chip,
 } from "@/features/shell/pageStyles";
 import { ApiError } from "@/lib/api/client";
 import { EMAIL_HINT, isEmail } from "@/lib/email";
 import { passwordProblem } from "@/lib/password";
-import type { Subject } from "@/types/api";
 
 // A small indent, so each title sits slightly inside the field's left edge.
 const INPUT_LABEL = `${FIELD_LABEL} pl-2`;
@@ -57,7 +51,7 @@ const INPUT_LABEL = `${FIELD_LABEL} pl-2`;
 const WHAT_IT_DOES = [
   {
     title: "Orders your feed",
-    body: "Your subjects move to the top. Nothing is hidden. The rest is still one scroll away.",
+    body: "What you pick moves to the top. Nothing is hidden. The rest is still one scroll away.",
   },
   {
     title: "Keeps your folders",
@@ -75,9 +69,7 @@ export function JoinRoute() {
   const { signup, signedIn } = useReader();
   const openLogin = useLoginPopup();
   const navigate = useNavigate();
-  const flash = useToast();
 
-  const [interests, setInterests] = useState<Subject[]>([]);
   // Unticked until the reader ticks it. A pre-ticked box is not consent,
   // not under Israel's anti-spam law (s.30A requires explicit consent) and not
   // under the GDPR (CJEU, Planet49) - so a newsletter sent on it would be sent
@@ -116,14 +108,7 @@ export function JoinRoute() {
 
     setBusy(true);
     try {
-      await signup({ email, password, displayName, interests, newsletter });
-      flash(
-        interests.length
-          ? `Your feed is ordered around ${interests.length} ${
-              interests.length === 1 ? "subject" : "subjects"
-            }`
-          : "Welcome, your feed is everything, newest first",
-      );
+      await signup({ email, password, displayName, newsletter });
       navigate("/");
     } catch (caught) {
       setError(readable(caught));
@@ -140,7 +125,7 @@ export function JoinRoute() {
         </Link>
         <h1 className={PAGE_TITLE}>You are signed in.</h1>
         <p className={PAGE_STANDFIRST}>
-          Your interests and folders live on{" "}
+          Your preferences and folders live on{" "}
           <Link to="/you" className="underline">
             your profile
           </Link>
@@ -158,38 +143,14 @@ export function JoinRoute() {
             ← Feed
           </Link>
 
-          <div className={PAGE_KICKER}>Choose your feed</div>
-          <h1 className={PAGE_TITLE}>Tell us what you want to be exposed to.</h1>
+          <div className={PAGE_KICKER}>Create an account</div>
+          <h1 className={PAGE_TITLE}>A feed ordered around you.</h1>
           <p className={PAGE_STANDFIRST}>
-            Pick the subjects you actually care about. Your answers order your feed, and your
-            account keeps what you save.
+            Next come four short questions about what interests you. Your answers order your
+            feed, and your account keeps what you save.
           </p>
 
           <form onSubmit={onSubmit} className="mt-7">
-            <div className={FIELD_LABEL}>Interests</div>
-            <div className={`${CHIP_ROW} mb-7`}>
-              {SUBJECTS.map((subject) => {
-                const on = interests.includes(subject);
-                return (
-                  <button
-                    key={subject}
-                    type="button"
-                    onClick={() =>
-                      setInterests((current) =>
-                        on
-                          ? current.filter((value) => value !== subject)
-                          : [...current, subject],
-                      )
-                    }
-                    aria-pressed={on}
-                    className={chip(on)}
-                  >
-                    {SUBJECT_LABELS[subject]}
-                  </button>
-                );
-              })}
-            </div>
-
             <div className={`${FORM_GRID} mb-4`}>
               <label>
                 <span className={INPUT_LABEL}>Full name</span>
@@ -272,7 +233,7 @@ export function JoinRoute() {
             </label>
 
             <button type="submit" disabled={busy} className={SUBMIT_BUTTON}>
-              {busy ? "One moment…" : "Build my feed →"}
+              {busy ? "One moment…" : "Create account →"}
             </button>
 
             {error ? (
@@ -285,8 +246,7 @@ export function JoinRoute() {
                 Art 13): what is collected, what for, and where the rest is. */}
             <p className={COLLECTION_NOTICE}>
               We use your email, name and password to run your account, and your
-              subjects and saves to order your feed, nothing else, and we never
-              sell them. You can download or delete it all from your profile.
+              saves to keep your shelf, nothing else, and we never sell them. You can download or delete it all from your profile.
               By creating an account you agree to the{" "}
               <Link to="/terms" className="underline">
                 terms

@@ -14,7 +14,7 @@ went missing from this table.)
 
 ## Testing gotchas
 
-**The nineteen suites in `db/` skip silently when no database is reachable**, and they are the ones covering
+**The twenty suites in `db/` skip silently when no database is reachable**, and they are the ones covering
 guarantees a fake session cannot express — SQL semantics, transaction boundaries, and the
 query planner. A green `pytest` with the DB down is a much weaker signal than it looks:
 
@@ -26,6 +26,7 @@ query planner. A green `pytest` with the DB down is a much weaker signal than it
 | `test_worker_claim.py` | the claim `UPDATE`, and `attempts` counted at claim time |
 | `test_stale_recovery.py` | heartbeat sweep, requeue-vs-fail on a spent budget |
 | `test_rerank_plan.py` | the `EXPLAIN` assertion that no approximate scan is chosen, and a paper scoring as its best chunk |
+| `test_taxonomy.py` | the onboarding seed can run twice without reverting an edit, its parent and goal links, and that `prune_media` keeps option pictures |
 | `test_reader_accounts.py` | the composite FK on `reader_saves`, the save-is-a-move primary key, and folder-name uniqueness |
 | `test_discovery_db.py` | the one-live-proposal-per-substance index, the observation ledger's idempotence, the three decision CHECKs, the descriptor FK that forces the scan's write order, and `pipeline_runs.origin` defaulting |
 | `test_reader_privacy.py` | account export and erasure reaching exactly the caller's rows (the folder/save cascade), the password re-check and its throttle on `DELETE /readers/me`, and `privacy_request` erasing by address |
@@ -71,10 +72,13 @@ claimed by the docker worker within five seconds and generated with the real mod
 fixture refuses to truncate any database whose name does not end in `_test`. Create it
 once: `CREATE DATABASE youth_test`, then `DATABASE_URL=…/youth_test python -m
 scripts.migrate` (and again after every new migration). Skipped when absent; point
-elsewhere with `E2E_DATABASE_URL`. The e2e engine uses `NullPool` because `TestClient`
+elsewhere with `E2E_DATABASE_URL`. The browser tests run `tests/e2e/browser_app.py`, the real app
+with Google's token check replaced; `frontend/e2e/fixtures.ts` replaces Google's script. The e2e engine uses `NullPool` because `TestClient`
 runs the app on its own event loop. Its fake abstracts must stay over RANK's
 `MIN_ABSTRACT_CHARS` (200), or every paper is filtered and the run silently becomes a
-`no_evidence` draft.
+`no_evidence` draft. `test_onboarding_api.py` covers the onboarding quiz and the feed order it
+gives; it switches seeded options off and must switch them back on, since the truncate skips
+the taxonomy.
 
 **`tests/conftest.py` sets `DISCOVERY_SCAN_ENABLED=false`**: every `TestClient(create_app())`
 runs the lifespan, whose scheduler ticks at once, so with the ledger's last scan over a
@@ -89,6 +93,11 @@ the daily and weekly runs read *whole* tables, so dev data would change their an
 there with `DATABASE_URL=…/youth_test python -m scripts.migrate`. A test that inserts a
 reviewer must remove `social_candidates` first: deleting a user SET-NULLs `decided_by`, which
 the decided-has-reviewer CHECK refuses.
+
+**The end-to-end truncate skips `taxonomy_items` and `goal_taxonomy_map`**: the migration seeds
+them, so emptying them would leave every later test without a quiz. A checkout from before this
+rule still empties them, and `migrate` will not seed twice: run the seed half of
+`0003_onboarding.sql` again, or give each branch its own `*_test` database.
 
 The remaining suites use `FakeSession` from `tests/conftest.py` and need no database.
 `asyncio_mode = "auto"`, so async tests need no decorator.

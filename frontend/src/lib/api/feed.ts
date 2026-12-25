@@ -10,7 +10,7 @@ export interface FeedFilter {
   verdict?: Verdict | null;
   subject?: Subject | null;
   /**
-   * Whether a signed-in reader's interests reorder the page.
+   * Whether what a signed-in reader picked reorders the page.
    *
    * Ordering, never filtering - the personalised feed holds the same articles
    * as the anonymous one, in a different order. Turned off while the reader is

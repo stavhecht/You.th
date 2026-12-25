@@ -13,6 +13,8 @@
 import { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 
+import { OnboardingProvider } from "@/features/onboarding/OnboardingProvider";
+
 import { MobileTabBar } from "./MobileTabBar";
 import { SiteHeader } from "./SiteHeader";
 import { SITE_FOOTER, SITE_FOOTER_LINK, SKIP_LINK } from "./pageStyles";
@@ -48,7 +50,9 @@ export function PublicLayout() {
       {/* tabIndex -1 so the skip link moves keyboard focus here, not just the
           scroll position; no outline, because nothing here is a control. */}
       <div id="content" tabIndex={-1} className="flex-1 outline-none">
-        <Outlet />
+        <OnboardingProvider>
+          <Outlet />
+        </OnboardingProvider>
       </div>
       {/* Above the tab bar, which is sticky to the bottom on phones, so the
           links stay reachable there too. The same links sit in the category

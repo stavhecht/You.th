@@ -33,11 +33,11 @@ Unset `GOOGLE_CLIENT_ID` switches the whole thing off.
 ## Feed and subjects
 
 **A reader account orders the feed; it never narrows it.** `FeedService.page` gains a leading
-sort tier — 0 for a subject the reader picked, 1 for everything else — and the rest of the
+sort tier — how well an article fits what the reader picked — and the rest of the
 feed follows below. Filtering instead would let an account quietly shrink the world, and it
-would make every *unclassified* article (`subject IS NULL`) invisible to anyone with an
-interest set. The cost is that the tiered sort cannot use `articles_feed_idx`; the tier is
-therefore skipped entirely for a reader with no interests, which is every anonymous request.
+would make every *unclassified* article (`subject IS NULL`) invisible to anyone who
+picked something. The cost is that the tiered sort cannot use `articles_feed_idx`; the tier is
+therefore skipped entirely for a reader who picked nothing, which is every anonymous request.
 Free-text search is `GET /feed?q=`, server-side over every published article's approved text
 (`0001_initial.sql`, DESIGN.md §3.1): full text first, a trigram typo fallback only when that finds
 nothing, labelled `match: "similar"`. The tsvector is built by the SQL function
@@ -56,11 +56,54 @@ block publishing.
 **Subjects are editorial categories, not kinds of object** (2026-10-01): Fitness,
 Nutrition, Supplements, Sleep and recovery, Lifestyle, Preventive health, General health,
 Wellness, Other. `other` is a reviewer's answer ("none of these fit") and is not `NULL`
-(unclassified). They are the drawer's filter, the readers' interests and the tile hue, so a
+(unclassified). They are the drawer's filter, words the quiz's areas can match on, and the tile hue, so a
 new category is an enum value in `domain/enums.py`, a migration swapping the Postgres type,
 and a hue in both themes of `youth.css` plus `tailwind.config.ts` and `subject.ts`. They no
 longer choose the generated picture's props: `imagery/prompt.py` keeps its own `Motif`, and
 `_SUBJECT_MOTIFS` maps only Supplements and Nutrition onto it.
+
+## Onboarding taxonomy
+
+**The Personal Configuration quiz is rows in `taxonomy_items`** (`0003_onboarding.sql`,
+2026-12-25): topics, subtopics, goals and trends, each with a label, order, on/off switch and an
+optional picture; the questions and limits are `STEPS` in `services/onboarding.py`. Steps 1-3 depend on each other (`parent_id`, then `goal_taxonomy_map`: a link
+to a topic offers the goal, a link to a subtopic moves it up); trends are the same list for
+everyone. Switch an item off, never delete it. The seed never overwrites an edited row.
+`metadata.match` is the words the feed compares an article's title, product, ingredients, claims
+and summary with. Measured on the 38 dev articles (2 published, the rest drafts): all but the tooth-decay one matched a sensible topic, but the words were written with
+those titles in view and skincare had no article to test. Oxidative stress is excluded from Stress.
+**Postgres compares stems**: a bare "aging" matched "adults aged 50", "cycling" matched "menstrual
+cycle". Use a phrase for such words (`test_match_words_survive_stemming`).
+**An option's picture is in the media store**, so `scripts.prune_media` counts
+`taxonomy_items.image` as a reference; without that it deleted them after its grace period.
+
+
+**What a reader picked orders the feed** (`feed.py::_preference_score`, 2026-12-25), replacing
+`readers.interests`: 0003 copied those into selections, no code reads or writes the column, and the
+next migration after the merge should drop it (kept for now so older checkouts still run; the data
+export no longer includes it). Score = best topic or subtopic match (1.0 / 2.0) + best trend match (1.5, fading to
+half over 30 days from the pick and staying there, since the reader still sees it ticked), times 1.25 when the claims fit a picked goal. Best, not sum, so related
+picks do not add up; a goal alone never matches. Weights are settings (`FEED_*`), multiplied by the
+row's own `weight`. Four things to keep:
+- **It never reads `verdict` or `evidence_grade`** (`test_feed_preferences.py` checks the SQL),
+  and nothing in `evidence/` or `pipeline/` reads preferences.
+- Scores are whole numbers and the cursor carries the moment page one was scored at; with
+  fading trends, scoring each page at its own time would move cards between pages.
+- The score is worked out in a subquery with `OFFSET 0`, so the cursor's filter reuses it: page two
+  took 66 ms against page one's 37 at 3,000 articles, 38 now (plain feed: 1 ms).
+- Saving again must not touch an unchanged row: `updated_at` is where a trend fades from.
+- `onboarding_version` is "asked" (finished or skipped), `onboarding_completed_at` is "finished".
+  Raising `ONBOARDING_VERSION` asks every reader again. `implicit_behavior` is written by nothing
+  (the privacy page says we do not guess interests) and nothing handles it: code that starts
+  writing it must teach `submit` and `selections` not to treat a guess as an answer.
+- **`selections` must return only what `submit` accepts**, or a reader cannot save an untouched
+  form: a goal left without its area is dropped.
+- **Saving replaces every stored answer, switched-off options included** (2026-12-25). They used to
+  survive, so "Clear my answers" kept hidden ones, and they ordered the feed again once switched on.
+  The cost: an edit made while an option is off forgets that pick; no edit, and it returns.
+
+Option pictures: `python -m scripts.import_option_images <folder>`, files named `<type>-<slug>`,
+stored as 800x600 WebP.
 
 ## Card picture and the generated cover
 

@@ -46,11 +46,7 @@ export function FeedRoute() {
   // Off while searching too: the server orders a search by relevance and
   // ignores this, so a "For you" toggle there would be decorative.
   const personalised =
-    signedIn &&
-    !plain &&
-    (reader?.interests.length ?? 0) > 0 &&
-    subject === null &&
-    !query;
+    signedIn && !plain && reader?.personalised === true && subject === null && !query;
 
   const feed = useFeed({
     query,
@@ -91,7 +87,7 @@ export function FeedRoute() {
               A toggle that does nothing is worse than no toggle: it teaches
               that the control is decorative.
             */}
-            {signedIn && (reader?.interests.length ?? 0) > 0 && subject === null && !query ? (
+            {signedIn && reader?.personalised && subject === null && !query ? (
               <button
                 onClick={() => setPlain(!plain)}
                 aria-pressed={personalised}

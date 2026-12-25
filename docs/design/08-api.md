@@ -10,9 +10,10 @@ Full request/response models are in `backend/app/api/*/schemas.py`. Summary:
 | `GET` | `/api/feed/facets` | Published counts per subject and per verdict, for the browse drawer |
 | `GET` | `/api/articles/{slug}` | Full article + citations + sources |
 | `POST` | `/api/contact` | "Let us know" — 202, rate limited, write-only |
+| `GET` | `/api/onboarding/config` | The onboarding quiz: questions, limits, active options |
 | `GET` | `/api/healthz` | Liveness |
 
-`/api/feed` takes an **optional** reader token. Signed in, the reader's interests add a leading
+`/api/feed` takes an **optional** reader token. Signed in, what the reader picked in the onboarding quiz adds a leading
 sort tier; signed out — or with a stale token — it serves the anonymous feed rather than a 401.
 `personalise=false` is how a signed-in reader asks for the plain chronological order without
 signing out.
@@ -29,7 +30,8 @@ client must default to zero rather than assume the enum is populated. They also 
 | `POST` | `/api/readers/signup` | Create an account, its first folder, and a session |
 | `POST` | `/api/readers/login` | Email + password → access token |
 | `GET` | `/api/readers/me` | The caller's own account; also re-validates a stored token |
-| `PATCH` | `/api/readers/me` | Display name, interests, newsletter. Omitted field = unchanged |
+| `PATCH` | `/api/readers/me` | Display name, newsletter. Omitted field = unchanged |
+| `GET` `POST` | `/api/readers/me/onboarding` | The caller's quiz answers / save, edit or skip them |
 | `GET` `POST` | `/api/readers/folders` | List / create |
 | `DELETE` | `/api/readers/folders/{id}` | Remove a folder and its saves. Refuses the last one |
 | `GET` | `/api/readers/saved` | The shelf plus its folder tabs, in one request |
@@ -37,10 +39,9 @@ client must default to zero rather than assume the enum is populated. They also 
 | `PUT` `DELETE` | `/api/readers/saved/{slug}` | Save (idempotent; re-saving *moves*) / unsave |
 
 Every route here either creates a session or operates on the caller's own row. There is no
-listing endpoint, no lookup by id, and nothing that can see another reader. `PATCH /me` has
-patch semantics with one consequence worth stating: **`interests: []` is a real instruction**
-— turn personalisation off — and is distinct from omitting the field, which is the only way
-that switch can be thrown back.
+listing endpoint, no lookup by id, and nothing that can see another reader. Saving the quiz
+replaces every earlier answer, so **empty lists are a real instruction** — turn personalisation
+off — while `skipped: true` changes none. 409: the quiz changed version; 422: an answer breaks a rule.
 
 `saved/slugs` is deliberately *not* folded into the feed response. The feed is public,
 identical for everyone and cacheable; a per-reader field in it would make it none of those.

@@ -25,7 +25,7 @@ test("a taken address is refused with a way forward", async ({ page }) => {
   await page.locator('input[name="email"]').fill(email.toUpperCase());
   await page.locator('input[name="password"]').fill(READER_PASSWORD);
   await page.locator('input[name="confirmPassword"]').fill(READER_PASSWORD);
-  await page.getByRole("button", { name: "Build my feed →" }).click();
+  await page.getByRole("button", { name: "Create account →" }).click();
   await expect(page.getByText(/already an account with that email/i)).toBeVisible();
 });
 

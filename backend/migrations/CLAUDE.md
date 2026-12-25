@@ -3,7 +3,10 @@
 Schema history and the squash rule. Loaded when you work under this directory; the root
 [CLAUDE.md](../../CLAUDE.md) (commands, invariants, map) still applies.
 
-Files: `0001_initial.sql`. **Next is 0002.** (2026-11-12: a two-step sign-in column was
+Files: `0001_initial.sql`, `0003_onboarding.sql` (the Personal Configuration taxonomy, its
+seed, readers' selections, and the old `readers.interests` copied into them; that column is
+unused and the next migration should drop it). **0002 is `0002_throttle_state.sql` on the serverless branch; next is
+0004.** The runner tracks files by name, so either merge order works. (2026-11-12: a two-step sign-in column was
 added and withdrawn before the branch was ever pushed; both files were deleted and the next
 renumbered, with `schema_migrations` in the dev and test databases edited to match. Do that
 only before a migration has left your machine; after, write a new migration.)

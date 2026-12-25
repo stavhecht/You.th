@@ -11,7 +11,7 @@ from __future__ import annotations
 import base64
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
 from sqlalchemy import (
@@ -28,8 +28,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.enums import ArticleStatus, Subject, Verdict
+from app.domain.enums import ArticleStatus, Subject, TaxonomyType, Verdict
 from app.domain.models import Article, ArticleSource, Source, User
+from app.services.onboarding import ReaderPick
 
 
 class ArticleNotFound(LookupError):
@@ -105,6 +106,66 @@ def _may_be_misspelt(query: str) -> bool:
     )
 
 
+#: Scores are whole numbers of these, so the sort key survives the cursor exactly.
+_POINTS = 1000
+
+_ENGLISH: Any = literal_column("'english'::regconfig")
+
+
+def _any_match(document: Any, picks: Sequence[ReaderPick]) -> Any:
+    """Whether ``document`` matches any of the picks' words."""
+    queries = [
+        func.websearch_to_tsquery(_ENGLISH, literal(pick.match, Text)) for pick in picks
+    ]
+    query: Any = queries[0]
+    for other in queries[1:]:
+        query = query.op("||")(other)
+    return document.op("@@")(query)
+
+
+def _preference_score(picks: Sequence[ReaderPick], as_of: datetime) -> Any:
+    """How strongly an article fits what a reader picked, in whole points.
+
+    The best topic or subtopic match plus the best trend match: the best, not the
+    sum, or one article on sleep would count once for Sleep and again for each of
+    its subtopics. A picked goal then strengthens a match whose claims fit it, and
+    can never make one.
+
+    Reads the subject, the claims and the search document's title, product,
+    ingredients, claims and summary (weights A and B; every body mentions sleep
+    somewhere). **Never the verdict or the evidence grade**: what a reader is
+    curious about says nothing about how strong the evidence is.
+    """
+    about = func.ts_filter(Article.search_document, literal_column("'{a,b}'::\"char\"[]"))
+
+    def best(kinds: tuple[TaxonomyType, ...]) -> Any:
+        # Equal points share one tsquery, so a reader with thirty picks does not
+        # cost thirty passes over every article.
+        by_points: dict[int, list[ReaderPick]] = {}
+        for pick in picks:
+            if pick.type in kinds:
+                points = round(pick.weight_at(as_of) * _POINTS)
+                by_points.setdefault(points, []).append(pick)
+        branches = []
+        for points, group in sorted(by_points.items(), reverse=True):
+            subjects = {subject for pick in group for subject in pick.subjects}
+            matched = _any_match(about, group)
+            if subjects:
+                matched = or_(Article.subject.in_(sorted(subjects)), matched)
+            branches.append((matched, points))
+        return case(*branches, else_=0) if branches else literal(0)
+
+    score = best((TaxonomyType.TOPIC, TaxonomyType.SUBTOPIC)) + best((TaxonomyType.TREND,))
+    goals = [pick for pick in picks if pick.type is TaxonomyType.GOAL]
+    if goals:
+        claims = func.to_tsvector(_ENGLISH, func.array_to_string(Article.target_claims, " "))
+        percent = 100 + round(max(goal.weight for goal in goals) * 100)
+        score = score * case((_any_match(claims, goals), percent), else_=100)
+    else:
+        score = score * 100
+    return score
+
+
 def _card(row: Any) -> dict[str, Any]:
     return {
         "slug": row.slug,
@@ -132,7 +193,7 @@ class FeedService:
         limit: int = 24,
         verdict: Verdict | None = None,
         subject: Subject | None = None,
-        interests: Sequence[Subject] = (),
+        picks: Sequence[ReaderPick] = (),
     ) -> tuple[list[dict[str, Any]], str | None]:
         """One page of published cards, newest first.
 
@@ -140,54 +201,57 @@ class FeedService:
         article content, which is what keeps it a single index scan
         (``articles_feed_idx``) at any feed size.
 
-        ``interests`` lifts a signed-in reader's subjects to the top **without
-        hiding anything**: the sort gains a leading tier — 0 for a subject they
-        picked, 1 for everything else — and the rest of the feed follows below
-        it. Filtering instead would make an account quietly narrow the world,
+        ``picks`` (the onboarding quiz) lifts what a signed-in reader chose
+        **without hiding anything**: the sort gains a leading tier, their
+        preference score negated so the best fit comes first, and the rest of
+        the feed follows below it.
+
+        Filtering instead would make an account quietly narrow the world,
         which is the thing a feed of health claims should least do; it also
         means an unclassified article (``subject IS NULL``) is still reachable
-        by scrolling rather than invisible to anyone with an interest set.
+        by scrolling rather than invisible to anyone who picked something.
 
         The consequence to know: the tiered sort cannot use
-        ``articles_feed_idx``, because the leading key is a CASE expression.
+        ``articles_feed_idx``, because the leading key is computed per article.
         That is affordable while the feed is small and is the reason the tier
-        is skipped entirely — same statement as before — for a reader with no
-        interests, which is every anonymous request. If personalised paging
+        is skipped entirely — same statement as before — for a reader who
+        picked nothing, which is every anonymous request. If personalised paging
         ever becomes hot, the fix is a materialised tier column, not a
         different sort.
         """
-        # Constant-folded away when nobody has picked a subject, so the
-        # anonymous feed keeps exactly the query (and the index scan) it had.
-        tier = (
-            case((Article.subject.in_(list(interests)), 0), else_=1)
-            if interests
-            else None
-        )
+        # A trend fades as time passes, so page two has to be scored at page one's
+        # moment or cards move between pages; the cursor carries it.
+        after = _decode_cursor(cursor) if cursor else None
+        as_of = (after[3] if after else None) or datetime.now(UTC)
 
-        # Any width: the tier column is added below only for a reader with interests.
+        # Any width: the tier column is added below only for a personalised feed.
         statement: Select[*tuple[Any, ...]] = _published_only(select(*_CARD_COLUMNS))
-
-        if tier is not None:
-            statement = statement.add_columns(tier.label("tier"))
-            statement = statement.order_by(
-                tier.asc(), Article.published_at.desc(), Article.id.desc()
-            )
-        else:
-            statement = statement.order_by(
-                Article.published_at.desc(), Article.id.desc()
-            )
-
         if verdict is not None:
             statement = statement.where(Article.card_verdict == verdict)
         if subject is not None:
             statement = statement.where(Article.subject == subject)
 
-        if cursor:
-            cursor_tier, published_at, article_id = _decode_cursor(cursor)
-            within_page = tuple_(Article.published_at, Article.id) < (
-                published_at,
-                article_id,
+        # Absent when nobody has picked anything, so the anonymous feed keeps
+        # exactly the query (and the index scan) it had.
+        tier: Any = None
+        newest: tuple[Any, Any] = (Article.published_at, Article.id)
+        if picks:
+            # OFFSET 0 stops Postgres folding the subquery into the outer query, which
+            # would work the score out again for the cursor's filter (page two took
+            # 66 ms against page one's 37 at 3,000 articles, 2026-12-25).
+            scored = (
+                statement.add_columns((-_preference_score(picks, as_of)).label("tier"))
+                .offset(0)
+                .subquery()
             )
+            statement = select(scored)
+            tier, newest = scored.c.tier, (scored.c.published_at, scored.c.id)
+            statement = statement.order_by(tier.asc())
+        statement = statement.order_by(*(key.desc() for key in newest))
+
+        if after:
+            cursor_tier, published_at, article_id, _ = after
+            within_page = tuple_(*newest) < (published_at, article_id)
             if tier is None:
                 statement = statement.where(within_page)
             else:
@@ -209,7 +273,7 @@ class FeedService:
             rows = rows[:limit]
             last = rows[-1]
             next_cursor = _encode_cursor(
-                getattr(last, "tier", 0), last.published_at, last.id
+                getattr(last, "tier", 0), last.published_at, last.id, as_of if picks else None
             )
 
         return [_card(row) for row in rows], next_cursor
@@ -449,7 +513,9 @@ def _handle_sort_key(handle: str) -> int:
     return int(digits) if digits.isdigit() else 0
 
 
-def _encode_cursor(tier: int, published_at: datetime, article_id: str) -> str:
+def _encode_cursor(
+    tier: int, published_at: datetime, article_id: str, as_of: datetime | None = None
+) -> str:
     """Keyset cursor: the full sort key, tier first.
 
     Keyset rather than offset because the feed grows at the head: an offset
@@ -457,11 +523,12 @@ def _encode_cursor(tier: int, published_at: datetime, article_id: str) -> str:
 
     The tier is always encoded, even on the anonymous feed where it is always
     zero, so a reader who signs in or out mid-scroll hands back a cursor the
-    other mode can still read.
+    other mode can still read. ``as_of`` is the moment a scored feed was scored at.
     """
-    return base64.urlsafe_b64encode(
-        f"{tier}|{published_at.isoformat()}|{article_id}".encode()
-    ).decode()
+    parts = [str(tier), published_at.isoformat(), article_id]
+    if as_of is not None:
+        parts.append(as_of.isoformat())
+    return base64.urlsafe_b64encode("|".join(parts).encode()).decode()
 
 
 def _encode_search_cursor(match: SearchMatch, offset: int) -> str:
@@ -483,11 +550,16 @@ def _decode_search_cursor(cursor: str) -> tuple[SearchMatch, int]:
     return cast(SearchMatch, match), offset
 
 
-def _decode_cursor(cursor: str) -> tuple[int, datetime, str]:
+def _decode_cursor(cursor: str) -> tuple[int, datetime, str, datetime | None]:
     try:
         raw = base64.urlsafe_b64decode(cursor.encode()).decode()
-        tier, timestamp, article_id = raw.split("|", 2)
+        tier, timestamp, article_id, *rest = raw.split("|", 3)
         uuid.UUID(article_id)  # a non-UUID would reach Postgres and 500
-        return int(tier), datetime.fromisoformat(timestamp), article_id
+        as_of = datetime.fromisoformat(rest[0]) if rest else None
+        if as_of is not None and as_of.tzinfo is None:
+            raise ValueError("a time without a zone")
+        if abs(int(tier)) >= 2**31:
+            raise ValueError("a tier no score reaches")  # Postgres would refuse it: a 500
+        return int(tier), datetime.fromisoformat(timestamp), article_id, as_of
     except ValueError as exc:  # binascii and Unicode errors are ValueErrors too
         raise ValueError("malformed cursor") from exc

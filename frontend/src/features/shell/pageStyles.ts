@@ -9,7 +9,7 @@
  * The form controls in here are the *public* set. The console has its own in
  * `features/console/controls.ts`, and they are deliberately not shared: the
  * console's primary action is the accent fill because exactly one button there
- * publishes, and reusing that treatment out here would make "Build my feed"
+ * publishes, and reusing that treatment out here would make "Create account"
  * look like the most consequential control in the product.
  */
 
@@ -109,7 +109,7 @@ export const FIELD_ERROR = "mt-1.5 block font-body text-[12.5px] text-danger-ink
 
 export const CHIP_ROW = "flex flex-wrap gap-2";
 
-/** A choice among several - interests, contact kinds, folder tabs. */
+/** A choice among several - contact kinds, folder tabs. */
 export function chip(active: boolean): string {
   return `inline-flex items-center gap-2 rounded-full border px-4 py-2.5 font-body text-[12px] font-semibold tracking-[0.02em] transition-colors ${
     active

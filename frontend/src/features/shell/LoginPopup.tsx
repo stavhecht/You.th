@@ -211,7 +211,7 @@ export function LoginPopupProvider({ children }: { children: ReactNode }) {
                 <p className={PAGE_STANDFIRST}>
                   {view === "forgot"
                     ? "Enter the address you signed up with, and we will send a link to choose a new password."
-                    : "Your interests, folders and saved articles are waiting where you left them."}
+                    : "Your feed, folders and saved articles are waiting where you left them."}
                 </p>
 
                 {view === "signin" ? (

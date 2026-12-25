@@ -30,7 +30,7 @@ query planner. A green `pytest` with the DB down is a much weaker signal than it
 | `test_discovery_db.py` | the one-live-proposal-per-substance index, the observation ledger's idempotence, the three decision CHECKs, the descriptor FK that forces the scan's write order, and `pipeline_runs.origin` defaulting |
 | `test_reader_privacy.py` | account export and erasure reaching exactly the caller's rows (the folder/save cascade), the password re-check and its throttle on `DELETE /readers/me`, and `privacy_request` erasing by address |
 | `test_feed_search.py` | `approve()` indexing the *edited* body through `article_search_document`, drafts never answering a search, citation markers and `topic` staying out of the index, and the typo fallback answering only when full text found nothing and the query used no `-word` |
-| `test_research_db.py` | the research candidates' three decision CHECKs, single-flight (the check *and* the `research_runs_one_active` index), the worker's claim, checkpoint upserts by primary key, topic resolution and observation upserts being idempotent, history pruning keeping referenced topics, YouTube items stripped from runs over 28 days old (**it runs against the dev database, so it strips real old runs too**), and feed state storing SQL `NULL` (it deletes the rows it commits) |
+| `test_research_db.py` | the research candidates' three decision CHECKs, single-flight (the check *and* the `research_runs_one_active` index), the worker's claim, checkpoint upserts by primary key, topic resolution and observation upserts being idempotent, history pruning keeping referenced topics, YouTube items stripped from runs over 28 days old, and feed state storing SQL `NULL` (it deletes the rows it commits) |
 | `test_review_locking.py` | `approve`, `save_edits` and `reject` locking the article row, so an autosave racing Approve cannot write unapproved text onto a published article |
 | `test_social_db.py` | social listening and product discovery against `youth_test` (see below; it also skips when that database lacks the social tables) |
 | `test_article_lifecycle.py` | withdrawal leaving every public surface, the withdrawn-needs-a-reason CHECK, a correction draft never reaching readers until published, `set_meta` keeping the model's values and refusing a verdict above the ceiling |
@@ -40,16 +40,16 @@ query planner. A green `pytest` with the DB down is a much weaker signal than it
 | `test_seo.py` | the sitemap and share page showing published articles only, HTML escaping on the share page, and the one-minute cache headers on anonymous reads |
 | `test_retraction_sweep.py` | the weekly sweep marking the source and flagging the citing article, and a dry run writing nothing (**`youth_test`**, with a fake bibliographic source) |
 
-Point them elsewhere with `TEST_DATABASE_URL`; they otherwise use `database_url` from
-settings. `test_discovery_db.py` runs against a *populated* database on purpose — after a
-`scan_trends --bootstrap` the observations table holds tens of thousands of rows — so its fixtures
-use synthetic descriptor UIs (`D9999xx`) and generated PMIDs rather than real ones. Assertions
-scoped to real MeSH terms fail for reasons that have nothing to do with the guarantee being
-checked. `test_worker_claim.py` and `test_stale_recovery.py` also skip when the queue is
-already non-empty — they need to see the whole table, so a leftover `queued` or `running` row
-from a manual run turns them into passes. Clear it before trusting them. Worse than skipping:
-they also *claim* such a row, so a leftover queued run can flip to `running` mid-suite and make
-the failure look intermittent. Promoting a trend candidate by hand leaves exactly that residue.
+**pytest runs on its own database, `youth_pytest`, never the dev one** (2026-12-25).
+`tests/conftest.py` points `DATABASE_URL` at it, so both the suites and any app a test builds
+use it, and creates and migrates it at the start of each run; there is no setup step. Export
+`TEST_DATABASE_URL` to use another. Before this, 16 suites ran on the dev database: they
+stripped real old research runs, could claim a real queued run, and their deliberate
+constraint failures were nearly all of the 537 errors in the dev Postgres log. If you edit a
+migration it has already applied, the run stops and says so: drop `youth_pytest`.
+`test_discovery_db.py` still uses synthetic descriptor UIs (`D9999xx`), so it also passes on a
+populated database. `test_worker_claim.py` and `test_stale_recovery.py` skip when the queue is
+non-empty, which now takes a row left behind by an interrupted run.
 
 **Stop llama-server before the browser tests** (`llama-server/manage.sh stop`). With its ~8 GB
 wired and swap full, `npm run test:e2e` took 31-38 minutes with 2-3 random timeouts; stopped, all

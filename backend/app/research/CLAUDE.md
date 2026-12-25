@@ -231,7 +231,7 @@ DESIGN.md §4b has the design. What to know when editing:
     an empty word), and "Healthy habits" (outcome "longevity" rescues "habits").
     The score's `specific_subject` asks the same rule (`cluster.names_a_category`); its
     own narrower list is gone.
-  - *Step 5, a model review of the topics: built, passes its limit, still **off*** (2026-12-25).
+  - *Step 5, a model review of the topics: **on*** (2026-12-25).
     `research/review.py` shows the model every live topic in one list and takes a verdict
     each. The owner's rule: one specific subject is clear, however broad its outcome
     ("Running performance"). `evaluation/review_cases.jsonl` has 90 labelled topics from the
@@ -240,7 +240,7 @@ DESIGN.md §4b has the design. What to know when editing:
 
     | | right | good refused | vague accepted |
     |---|---|---|---|
-    | word lists (live) | 66 | 1 | 23 |
+    | word lists alone | 66 | 1 | 23 |
     | review alone | 79 | 6 | 5 |
     | lists, then review | 77 | 5 | 8 |
 
@@ -251,7 +251,11 @@ DESIGN.md §4b has the design. What to know when editing:
     labels' first 88. The verdict on a vague topic depends on the list around it: "Changes in
     fitness and vision" was refused among six topics and kept among two. The prompt was
     written after reading the misses on this set, so a live run is the fairer test.
-    To switch it on, pass `review=triage` in `build_research_deps`.
+    That live run (2026-12-25, no GDELT, 7 topics ranked): it refused 4 of 31, two of them
+    clear to the owner, both as "two topics" ("Muscle loss and building in aging", ranked
+    3rd, and "Cannabis and Weight-Loss Drugs"). The owner judged it good overall and it went
+    on. **Watch `two_topics`**: that is where it is wrong. Measured on Bonsai only, not on
+    the hosted light model. To switch it off, drop `review=triage` in `build_research_deps`.
   Attribute a gain per sub-signal (`--candidates`, offline `score_from_metrics`), never by
   totals across runs: GDELT and the feeds change hour to hour.
 - **pytrends is archived and its `retries=` option crashes under urllib3 2**

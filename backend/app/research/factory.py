@@ -296,8 +296,7 @@ def build_research_deps(
         sources=sources,
         unavailable=unavailable,
         triage=triage,
-        # No `review=triage` yet: the topic review passes its limit on the labelled set
-        # and waits for a look at one live run (CLAUDE.md, step 5).
+        review=triage,  # the same model reads the topics again, as one list
         embedder=embedder,
         history=history,
         topics=topics,

@@ -1,7 +1,5 @@
 """A second look at the topics triage produced, all of them in one list.
 
-**Off** until one live run has been looked at (``CLAUDE.md``, step 5).
-
 Triage reads query groups 25 at a time, and the word lists after it
 (``cluster.too_broad``) can only refuse words someone thought of. Measured
 2026-12-21, topics like "Changes in fitness and vision" (outcome "understanding

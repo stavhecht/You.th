@@ -25,7 +25,7 @@ import logging
 from typing import Any, cast
 
 from app.imagery.base import ImageError, ImageRequest, RenderedImage
-from app.imagery.encode import WEBP_CONTENT_TYPE, encode_webp
+from app.imagery.encode import WEBP_CONTENT_TYPE, encode_webp, is_black
 
 logger = logging.getLogger(__name__)
 
@@ -69,13 +69,16 @@ class HuggingFaceImageClient:
         """Generate one image and return it encoded as WebP.
 
         Raises:
-            ImageError: any transport, HTTP, authorisation or decode failure,
+            ImageError: an all-black picture, or any transport, HTTP,
+                authorisation or decode failure,
                 with the provider's own message preserved — a 403 from a token
                 lacking the "Inference Providers" permission is the single most
                 likely first-run failure and reads nothing like a timeout.
         """
         image = await self._generate(request)
         data, width, height = await asyncio.to_thread(encode_webp, image)
+        if is_black(image):
+            raise ImageError(f"{self.model_id}: the picture came back all black")
         if (width, height) != (request.width, request.height):
             # Not fatal: the picture is fine, it is just not the shape asked
             # for, and the caller decides whether a mis-shaped cover is worth

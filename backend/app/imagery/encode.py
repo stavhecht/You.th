@@ -18,6 +18,10 @@ WEBP_QUALITY = 82
 WEBP_METHOD = 6
 WEBP_CONTENT_TYPE = "image/webp"
 
+#: A render whose brightest pixel is under this (of 255) is blank. The two all-black
+#: ones of 40 peaked at 2, the darkest real picture at 127 (2026-12-25).
+BLACK_PEAK = 10
+
 #: How many times a reviewer's picture may be enlarged to fill a frame.
 MAX_UPSCALE = 2
 
@@ -44,6 +48,11 @@ def encode_webp(image: Any) -> tuple[bytes, int, int]:
     except Exception as exc:
         raise ImageError(f"could not encode the render as WebP: {exc}") from exc
     return buffer.getvalue(), prepared.width, prepared.height
+
+
+def is_black(image: Any) -> bool:
+    """Whether a provider answered with an all-black frame, which it calls a success."""
+    return bool(image.convert("L").getextrema()[1] < BLACK_PEAK)
 
 
 def fit_upload(data: bytes, sizes: Sequence[tuple[int, int]]) -> list[RenderedImage]:

@@ -74,7 +74,9 @@ prompt change, write several scenes for *one* product, adding each to `used`; si
 products all pass first time and show nothing.
 
 **A failed call is retried `MAX_RETRIES` (3) times, each on its own**: the scene, the article's
-picture, the tile's. A refused scene goes back with the reason, which is what makes the retry
+picture, the tile's. **An all-black render is a failed call** (`encode.py::is_black`): in the
+20-article trial 2 of 40 came back black and were accepted as good, and the same prompts and seeds
+drew fine on a second try (10 of 10, 2026-12-25). A refused scene goes back with the reason, which is what makes the retry
 worth anything on a local model at temperature 0. After that there is no picture and no
 fallback prompt: the desk says so and the reviewer presses Upload picture.
 

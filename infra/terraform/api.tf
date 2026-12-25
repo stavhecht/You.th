@@ -34,7 +34,8 @@ resource "aws_iam_role_policy_attachment" "api_vpc" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
-# Starting the worker (serverless/launch.py) is the API's only AWS call.
+# The API's AWS calls: starting the worker (serverless/launch.py), and the light
+# model that writes a scene when a reviewer redraws a picture.
 data "aws_iam_policy_document" "api" {
   statement {
     actions   = ["ecs:RunTask"]
@@ -52,6 +53,11 @@ data "aws_iam_policy_document" "api" {
   statement {
     actions   = ["iam:PassRole"]
     resources = [aws_iam_role.task_execution.arn, aws_iam_role.worker.arn]
+  }
+  statement {
+    # As in worker.tf: narrow to the model ARNs once the account has them.
+    actions   = ["bedrock-mantle:CreateInference"]
+    resources = ["*"]
   }
 }
 

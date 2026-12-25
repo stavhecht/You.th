@@ -42,10 +42,14 @@ def build_embedding_provider(settings: Settings) -> EmbeddingProvider:
         from app.llm.embeddings.openai import build_openai_provider
 
         provider = build_openai_provider(settings.openai_api_key)
+    elif name == "bedrock":
+        from app.llm.embeddings.bedrock import build_bedrock_provider
+
+        provider = build_bedrock_provider(settings.aws_region, settings.bedrock_embedding_model)
     else:
         raise EmbeddingError(
             f"unknown embedding_provider {settings.embedding_provider!r}; "
-            "expected 'ollama', 'voyage' or 'openai'"
+            "expected 'ollama', 'voyage', 'openai' or 'bedrock'"
         )
 
     settings.validate_embedding_dim(provider.dimension)

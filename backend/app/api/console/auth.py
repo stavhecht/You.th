@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
@@ -23,6 +24,7 @@ from app.api.deps import (
     ReviewerResetThrottleDep,
     SessionDep,
     SettingsDep,
+    answer_in_equal_time,
     require_reviewer,
     too_many_attempts,
 )
@@ -80,7 +82,7 @@ async def login(
     """
     email = payload.email.strip().lower()
 
-    retry_after = throttle.retry_after(ip=ip, email=email)
+    retry_after = await throttle.retry_after(ip=ip, email=email)
     if retry_after is not None:
         logger.warning("login refused from %s: throttled", ip)
         raise too_many_attempts(retry_after, "Too many login attempts. Try again later.")
@@ -92,14 +94,14 @@ async def login(
 
     if user is None:
         await equalise_timing()
-        throttle.record_failure(ip=ip, email=email)
+        await throttle.record_failure(ip=ip, email=email)
         raise _INVALID_CREDENTIALS
 
     if not await check_password(payload.password, user.password_hash):
-        throttle.record_failure(ip=ip, email=email)
+        await throttle.record_failure(ip=ip, email=email)
         raise _INVALID_CREDENTIALS
 
-    throttle.record_success(ip=ip, email=email)
+    await throttle.record_success(ip=ip, email=email)
     logger.info("reviewer %s logged in", user.id)
     return _token_for(user, settings.jwt_secret)
 
@@ -138,12 +140,12 @@ async def _confirm_password(
     ``DELETE /readers/me`` does it: without it a stolen token turns these
     routes into an unthrottled password oracle for its own account.
     """
-    retry_after = throttle.retry_after(ip=ip, email=reviewer.email)
+    retry_after = await throttle.retry_after(ip=ip, email=reviewer.email)
     if retry_after is not None:
         raise too_many_attempts(retry_after, "Too many attempts. Try again later.")
     user = await session.get(User, reviewer.id)
     if user is None or not await check_password(password, user.password_hash):
-        throttle.record_failure(ip=ip, email=reviewer.email)
+        await throttle.record_failure(ip=ip, email=reviewer.email)
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="That password is not right.")
     return user
 
@@ -192,11 +194,12 @@ async def forgot_password(
     timing says which addresses are on the desk. Counted on every request,
     because every request can send mail.
     """
+    started = time.monotonic()
     email = payload.email.strip().lower()
-    retry_after = throttle.retry_after(ip=ip, email=email)
+    retry_after = await throttle.retry_after(ip=ip, email=email)
     if retry_after is not None:
         raise too_many_attempts(retry_after, "Too many attempts. Try again later.")
-    throttle.record_failure(ip=ip, email=email)
+    await throttle.record_failure(ip=ip, email=email)
 
     user = (
         await session.execute(select(User).where(User.email == email, User.is_active.is_(True)))
@@ -214,6 +217,7 @@ async def forgot_password(
             settings,
             "reviewer password reset email",
         )
+    answer_in_equal_time(background, settings, started)
     return {"status": "sent if the account exists"}
 
 

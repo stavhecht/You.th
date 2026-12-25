@@ -23,6 +23,7 @@ from app.api.deps import (
     SessionDep,
     require_reviewer,
 )
+from app.db import note_queued_work
 from app.domain.enums import (
     RunOrigin,
     RunStatus,
@@ -97,6 +98,7 @@ async def _enqueue_run(
     )
     session.add(run)
     await session.flush()
+    note_queued_work(session)
     logger.info("queued pipeline run %s (%s) for topic=%r", run.id, origin.value, topic)
     return run
 

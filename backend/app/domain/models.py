@@ -1053,3 +1053,20 @@ class ProductObservation(Base):
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     mention_kind: Mapped[str] = mapped_column(Text, nullable=False)
     quote: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class ThrottleState(Base):
+    """One rate-limit key's counters, for the serverless deployment.
+
+    Written only by the Postgres throttles in ``security/``; ``state`` is the
+    in-memory throttle's per-key state as JSON. See ``0002_throttle_state.sql``.
+    """
+
+    __tablename__ = "throttle_state"
+
+    scope: Mapped[str] = mapped_column(Text, primary_key=True)
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    state: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

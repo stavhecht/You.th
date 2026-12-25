@@ -46,8 +46,15 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 
 def to_asyncpg_dsn(database_url: str) -> str:
-    """SQLAlchemy URL -> plain libpq DSN."""
-    return database_url.replace("postgresql+asyncpg://", "postgresql://")
+    """SQLAlchemy URL -> plain libpq DSN.
+
+    ``ssl=`` becomes ``sslmode=``: SQLAlchemy hands ``ssl`` to asyncpg as a
+    keyword, but in a DSN asyncpg sends an unknown parameter to the server as a
+    setting, and Postgres refuses ``ssl`` ("cannot be changed now"). RDS URLs
+    carry ``?ssl=require`` (infra/terraform/database.tf).
+    """
+    dsn = database_url.replace("postgresql+asyncpg://", "postgresql://")
+    return re.sub(r"([?&])ssl=", r"\1sslmode=", dsn)
 
 
 def prepare_sql(raw: str, embedding_dim: int) -> str:

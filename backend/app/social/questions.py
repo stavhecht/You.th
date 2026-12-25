@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.domain.models import SocialPost, SocialPostTopic, SocialTopic
-from app.intel.reader import StructuredCall, local_call
+from app.intel.reader import StructuredCall, model_call
 from app.pipeline.steps.appraise import same_stem
 from app.research.normalize import normalize_query, singular
 from app.research.trends.documents import NEAR_DUPLICATE_JACCARD, jaccard
@@ -94,7 +94,7 @@ QuestionCall = StructuredCall[QuestionsOutput]
 
 
 def build_question_call(settings: Settings) -> QuestionCall | None:
-    return local_call(settings, "topic questions", QuestionsOutput, max_tokens=MAX_TOKENS)
+    return model_call(settings, "topic questions", QuestionsOutput, max_tokens=MAX_TOKENS)
 
 
 def _words(text: str) -> list[str]:
@@ -178,7 +178,7 @@ MatchCall = StructuredCall[MatchOutput]
 
 
 def build_match_call(settings: Settings) -> MatchCall | None:
-    return local_call(settings, "question match", MatchOutput, max_tokens=MATCH_MAX_TOKENS)
+    return model_call(settings, "question match", MatchOutput, max_tokens=MATCH_MAX_TOKENS)
 
 
 def match_prompt(pairs: list[tuple[str, str]]) -> str:
@@ -261,7 +261,7 @@ async def write_questions(
 ) -> SourceLog:
     """Set ``question`` on the topics missing one. The caller commits."""
     if call is None:
-        return SourceLog(CollectionStatus.NOT_CONFIGURED, "no local model (LLM_PROVIDER)")
+        return SourceLog(CollectionStatus.NOT_CONFIGURED, "no model for LLM_PROVIDER")
     wanted = {index: t for index, t in enumerate(topics, start=1) if t.question is None}
     log = SourceLog(CollectionStatus.EMPTY, "not asked: every topic has a question")
     if not wanted:

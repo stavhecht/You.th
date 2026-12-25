@@ -1,0 +1,19 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+region              = "us-east-1"
+image_tag           = "set-by-push-images"
+github_repository   = "https://github.com/<owner>/You.th"
+github_access_token = "<GitHub token with repo read and webhook access>"
+contact_notify_to   = "<the editorial inbox>"
+# site_url          = "https://you.th"   # once a custom domain is attached in Amplify
+# contact_retention_days = 365            # the period the privacy page states
+
+settings = {
+  IMAGE_PROVIDER = "none"
+}
+
+secrets = {
+  SMTP_USER       = "<sending Gmail account>"
+  SMTP_PASSWORD   = "<Gmail app password>"
+  PUBMED_API_KEY  = ""
+  YOUTUBE_API_KEY = ""
+}

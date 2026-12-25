@@ -8,9 +8,11 @@ once a week as a one-off command with the backend image: on the EC2 host,
     docker compose -f docker-compose.prod.yml --env-file .env.production \\
         run --rm --no-deps backend python -m app.research.enqueue
 
-or the same command as an ECS RunTask override. It lives in ``app/``, not
-``scripts/``, because ``scripts/`` is not in the image; and it writes the queue
-row directly, so ``/api/automation/*`` can stay closed at Caddy.
+or the same command as an ECS RunTask override. The serverless deployment calls
+``enqueue_weekly`` from its Lambda instead (``serverless/tick.py::weekly_research``).
+It lives in ``app/``, not ``scripts/``, because ``scripts/`` is not in the image;
+and it writes the queue row directly, so ``/api/automation/*`` can stay closed at
+Caddy.
 
 Exit 0 when a run is queued, and also when one is already queued or running:
 the run is single-flight, so that is nothing to do, not a failure. Any other

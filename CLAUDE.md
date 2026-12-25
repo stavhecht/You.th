@@ -131,6 +131,13 @@ There is also a whole-stack container path — `docker compose up` runs db → m
   (`WATCHFILES_FORCE_POLLING`, `VITE_DEV_POLL`): Docker Desktop's bind mounts do not deliver
   inotify events on macOS, so an event-based watcher looks healthy and silently never reloads.
 
+**The serverless deployment** (`DEPLOYMENT=serverless`, 2026-12-20, not yet applied to an
+account): Terraform in [infra/terraform/](infra/terraform/README.md) puts the API on Lambda
+(Mangum), the worker on an ECS task started per batch of work (`runner --drain`), RDS,
+Amplify for the site, Bedrock for Claude and Titan embeddings, and EventBridge Scheduler in
+place of the API's timer and n8n. The same code runs both ways; the switch is the setting.
+What changes under it is in [backend/CLAUDE.md](backend/CLAUDE.md) ("Serverless deployment").
+
 `ruff`, `mypy` and `pytest` are the backend's gates (`strict = true` in
 [pyproject.toml](backend/pyproject.toml); clean since 2026-11-07). The frontend's are
 `npm run typecheck` and `npm run lint` (clean since 2026-11-12). All of them run in CI.
@@ -157,6 +164,7 @@ measured reasons behind them, and the traps.
 | Evaluation | [backend/evaluation/CLAUDE.md](backend/evaluation/CLAUDE.md) | running the eval, recordings, measurement log |
 | Migrations | [backend/migrations/CLAUDE.md](backend/migrations/CLAUDE.md) | file list, squash rule, next number |
 | Frontend | [frontend/CLAUDE.md](frontend/CLAUDE.md) | theme, route groups, desk preview and checks, editor block types |
+| Serverless | [infra/terraform/README.md](infra/terraform/README.md), `backend/app/serverless/` | AWS layout, deploy steps, cost, known limits |
 
 ## Rules that cross areas
 

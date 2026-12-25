@@ -328,7 +328,7 @@ async def regenerate_illustration(
             ),
         )
 
-    if (wait := throttle.retry_after(reviewer.id)) is not None:
+    if (wait := await throttle.retry_after(reviewer.id)) is not None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(
@@ -377,7 +377,7 @@ async def regenerate_illustration(
             detail=f"The image provider did not answer: {exc}",
         ) from exc
 
-    throttle.record(reviewer.id, renders)
+    await throttle.record(reviewer.id, renders)
     await service.set_illustration(
         article_id, illustration.model_dump(mode="json"), reviewer.id
     )

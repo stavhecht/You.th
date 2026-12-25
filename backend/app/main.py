@@ -121,11 +121,22 @@ def create_app() -> FastAPI:
         # proxy's id is kept if it is plain; anything else could forge log lines.
         given = request.headers.get("X-Request-ID", "")
         rid = given if given.isalnum() and len(given) <= 64 else secrets.token_hex(6)
-        token = request_id.set(rid)
+        # Never reset: the server runs each request in a task, so in a context,
+        # of its own, and it writes the access line after this returns.
+        request_id.set(rid)
         try:
             response = await call_next(request)
-        finally:
-            request_id.reset(token)
+        except Exception:
+            # Answered here because an error that leaves the app is answered by
+            # Starlette and logged by the server, neither of which has the id.
+            # In the message too: Lambda's log format is not ours.
+            logger.exception(
+                "request %s failed: %s %s", rid, request.method, request.url.path
+            )
+            response = JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"detail": "Internal Server Error"},
+            )
         response.headers["X-Request-ID"] = rid
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")

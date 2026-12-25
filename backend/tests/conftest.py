@@ -12,10 +12,13 @@ enforces them independently of application code.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any
 
+import asyncpg
 import pytest
+from sqlalchemy.engine import make_url
 
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-characters-long")
 # Every TestClient(create_app()) runs the lifespan, which starts the trend-scan
@@ -32,6 +35,7 @@ os.environ.setdefault("COLLECTION_SCHEDULE_ENABLED", "false")
 # (2026-11-11: two suite runs did exactly that, and each took twice as long).
 os.environ["SMTP_PASSWORD"] = ""
 
+from app.config import get_settings
 from app.domain.contracts import (
     ArticleBody,
     ArticleSection,
@@ -41,6 +45,47 @@ from app.domain.contracts import (
     SynthesisOutput,
 )
 from app.domain.enums import StudyType, Verdict
+
+# Every suite, and every app a test builds, uses this database and never the dev
+# one. Set outright: an environment variable outranks the root .env. The suites
+# that need `youth_test` derive it from this URL.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or make_url(
+    get_settings().database_url
+).set(database="youth_pytest").render_as_string(hide_password=False)
+get_settings.cache_clear()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _migrated_test_database() -> None:
+    """Create and migrate the test database, so it is never missing or behind.
+
+    A missing one would skip every suite in `db/`, silently. With no Postgres at
+    all they still skip.
+    """
+    from scripts.migrate import run, to_asyncpg_dsn
+
+    url = make_url(get_settings().database_url)
+
+    async def _create() -> bool:
+        server = url.set(database="postgres").render_as_string(hide_password=False)
+        try:
+            connection = await asyncpg.connect(to_asyncpg_dsn(server))
+        except OSError:
+            return False
+        try:
+            await connection.execute(f'CREATE DATABASE "{url.database}"')
+        except asyncpg.DuplicateDatabaseError:
+            pass
+        finally:
+            await connection.close()
+        return True
+
+    if asyncio.run(_create()) and asyncio.run(run()) != 0:
+        pytest.exit(
+            f"could not migrate {url.database} (see above). If you edited a migration "
+            f"it already applied, drop that database and run again.",
+            returncode=1,
+        )
 
 
 class _FakeScalars:

@@ -70,11 +70,12 @@ class ReaderService:
     ) -> Reader:
         """Create an account and its first folder.
 
-        The uniqueness check is the database's, not a prior SELECT: two signups
-        for the same address racing each other both pass a read-then-write
-        check and only one passes the unique index. Catching the
-        ``IntegrityError`` is what makes the second one a 409 rather than a
-        500.
+        The uniqueness guarantee is the database's, not the SELECT's: two
+        signups for the same address racing each other both pass a
+        read-then-write check and only one passes the unique index. Catching
+        the ``IntegrityError`` is what makes the second one a 409 rather than a
+        500. The SELECT is for the ordinary repeat signup: a refused INSERT
+        makes Postgres write the address into its own log.
         """
         reader = Reader(
             email=email.strip().lower(),
@@ -84,6 +85,10 @@ class ReaderService:
             interests=list(interests),
             newsletter=newsletter,
         )
+        taken = "an account already exists for that email address"
+        # Not `by_email`: a deactivated account still holds its address.
+        if await self._session.scalar(select(Reader.id).where(Reader.email == reader.email)):
+            raise EmailAlreadyRegistered(taken)
         try:
             # A SAVEPOINT rather than a bare flush, for the same reason
             # SourceCache uses one: a failed INSERT poisons the transaction,
@@ -94,9 +99,7 @@ class ReaderService:
                 self._session.add(reader)
                 await self._session.flush()
         except IntegrityError as exc:
-            raise EmailAlreadyRegistered(
-                "an account already exists for that email address"
-            ) from exc
+            raise EmailAlreadyRegistered(taken) from exc
 
         self._session.add(
             ReaderFolder(reader_id=reader.id, name=DEFAULT_FOLDER_NAME)

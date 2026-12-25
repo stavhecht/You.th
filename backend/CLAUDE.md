@@ -308,9 +308,18 @@ tells you which code to trust):
   RETRIEVE sent twice the allowance. **Restart the worker after adding a collection kind**: it
   does not reload, and an old one fails the run with "unknown collection kind".
 - **Observability.** Every response carries `X-Request-ID` and every log line it caused has the
-  same id in brackets (`logging_setup.request_id`; "-" outside a request). `GET /console/status`
+  same id in brackets (`logging_setup.request_id`; "-" outside a request), uvicorn's access
+  line and a crash's traceback included: the middleware in `main.py` answers the 500 itself,
+  because one that leaves the app has neither (2026-12-25). On Lambda the line format is AWS's,
+  so there only the crash message names the id. `GET /console/status`
   is what the desk's status line reads: queue depths, what is running, and `stalled` when work
   has waited two minutes with nothing running (worker stopped, or holding for the model server).
+- **What a log line may hold** (2026-12-25). `RedactSecrets` masks credentials in URLs and
+  Postgres's `DETAIL` (it quotes the row) in messages *and* tracebacks, and a reader's `q=`
+  in access lines. `db.py` hides SQL parameters unless `DB_ECHO` is on. Signup looks before it
+  inserts, because a refused INSERT writes the address to Postgres's own log, which no filter
+  of ours reaches; `docker-compose.prod.yml` and `database.tf` also set
+  `log_error_verbosity=terse`. New uniqueness checks on personal data should do the same.
 - **Public reads are cacheable for a minute** when anonymous (`Cache-Control: public,
   max-age=60`, `Vary: Authorization`), and `api/public/seo.py` serves `/api/sitemap.xml`,
   `/api/robots.txt` and `/api/share/{slug}` (link-preview HTML; `ops/Caddyfile` routes bots there).

@@ -17,7 +17,9 @@ dependencies = [
     "asyncpg>=0.30",
     "pgvector>=0.3.6",
     "httpx>=0.28",
-    "anthropic>=0.69,<1",
+    # [bedrock] brings boto3: the Bedrock Claude client, Titan embeddings and
+    # the ECS call that starts the serverless worker.
+    "anthropic[bedrock]>=0.69,<1",
     "ollama>=0.4",
     "voyageai>=0.3",
     # Stage sequencing only — `pipeline/graph.py`. Nothing here talks to a
@@ -45,6 +47,11 @@ dependencies = [
     # the malformed, mis-encoded and half-Atom feeds real publishers serve, and
     # normalises their dates; a hand parser would relearn each of those.
     "feedparser>=6.0.11",
+    # The serverless deployment (infra/terraform): Mangum runs the FastAPI app as
+    # a Lambda handler, and the runtime interface client lets the same slim image
+    # serve as a Lambda container. Linux only, as Lambda is; nothing imports it.
+    "mangum>=0.22.0",
+    "awslambdaric>=4.2.3 ; sys_platform == 'linux'",
 ]
 
 [project.optional-dependencies]
@@ -80,6 +87,12 @@ strict = true
 # the moment someone does install the extra.
 [[tool.mypy.overrides]]
 module = ["openai.*", "pytrends.*"]
+ignore_missing_imports = true
+
+# boto3 ships no type information (the stubs are a separate project); it is
+# called in two small places, each behind a typed function of our own.
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*", "mangum.*"]
 ignore_missing_imports = true
 
 [tool.ruff.lint.per-file-ignores]

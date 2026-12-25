@@ -22,8 +22,10 @@ FILE="$BACKUP_DIR/youth-$(date +%Y%m%d-%H%M%S).dump"
 
 mkdir -p "$BACKUP_DIR"
 if [ -n "${DATABASE_URL:-}" ]; then
-  # pg_dump wants a libpq URL, not SQLAlchemy's `postgresql+asyncpg://`.
-  pg_dump --format=custom --no-owner "${DATABASE_URL/+asyncpg/}" > "$FILE.part"
+  # pg_dump wants a libpq URL, not SQLAlchemy's `postgresql+asyncpg://`, and
+  # libpq refuses RDS's `?ssl=require` (asyncpg's spelling): it is `sslmode=`.
+  url="${DATABASE_URL/+asyncpg/}"
+  pg_dump --format=custom --no-owner "${url//ssl=/sslmode=}" > "$FILE.part"
 else
   (cd "$ROOT" && docker compose exec -T db pg_dump --format=custom --no-owner -U youth youth) > "$FILE.part"
 fi

@@ -8,7 +8,14 @@
  * true - and it stops being true quietly.
  */
 
-const API_BASE = "/api";
+/**
+ * This site's own `/api`, except in the serverless deployment, which calls API
+ * Gateway directly (`VITE_API_BASE`, set at build time). There a request proxied
+ * through Amplify would reach the API from Amplify's address, and every visitor
+ * would share one rate-limit budget. Images and share pages still go through
+ * the site's `/api/...` paths: article documents hold those URLs.
+ */
+const API_BASE = import.meta.env.VITE_API_BASE || "/api";
 
 export class ApiError extends Error {
   constructor(

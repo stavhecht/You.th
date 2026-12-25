@@ -157,6 +157,51 @@ Loaded when you work under this directory; the root [CLAUDE.md](../CLAUDE.md) (c
   changes (`add_columns`) is declared `Select[*tuple[Any, ...]]`. Rows are typed too: a loop
   variable reused for a different model is now a mypy error (`intel/related.py`).
 
+## Serverless deployment (2026-12-20)
+
+`DEPLOYMENT=serverless` runs the same app on Lambda, ECS and RDS
+([infra/terraform/README.md](../infra/terraform/README.md)). What it switches, and why each
+is needed. None of it has met a real AWS response; `tests/unit/test_serverless.py` and
+`tests/db/test_shared_throttle.py` cover it against stubs and Postgres.
+
+- **Rate limits are shared in Postgres** (`PostgresLoginThrottle`, `PostgresSpendThrottle`,
+  `security/throttle_store.py`, table `throttle_state`). On Lambda every warm container is a
+  process, so in-memory counters gave each one a fresh budget and a cold start cleared it.
+  They run the in-memory classes' own logic on loaded state, on wall-clock time, in a
+  transaction of their own (a failed login rolls the request back; the failure must still
+  count). **The throttle interface is async** everywhere now, compose included; the check is
+  still before the hash. The tick deletes rows idle for a day.
+- **One connection per session** (`db.py`, `NullPool`): a frozen container's pooled
+  connections go stale, and ten containers with fifteen each would exhaust db.t4g.micro.
+- **The client IP is API Gateway's `sourceIp`** (Mangum sets it as the peer), which is why the
+  browser calls API Gateway directly and Amplify proxies only images and share pages.
+- **Mangum returns a response only after its background tasks**, so contact and reset
+  emails are sent inside the invocation rather than lost to the freeze. The two
+  forgot-password endpoints then finish at `EQUAL_ANSWER_SECONDS` (3 s) either way
+  (`deps.answer_in_equal_time`), or the send time would show which addresses have accounts.
+- **Queued work starts the worker.** The three places that create runs mark the session
+  (`db.note_queued_work`); after the request commits, `get_session` calls
+  `serverless/launch.start_worker` (ECS `RunTask`, unless a worker task is running). The
+  worker drains and exits (`runner --drain`), holding a Postgres advisory lock so a second
+  task started in a race exits at once: one process at a time is what keeps the NCBI
+  throttle's budget true. **The lock is released explicitly**, because a pooled connection
+  returns to the pool with its session lock held; the test found that.
+- **EventBridge sends a tick every 5 minutes** (`serverless/tick.py`): the compose timer's
+  `enqueue_due`, the YouTube and throttle-row pruning, and a worker start when anything waits
+  (a retry past its backoff, a run left `running` by a stopped task). A weekly event queues
+  the research run (`weekly_research`), n8n's job in development.
+- **Bedrock** (`LLM_PROVIDER=bedrock`, `EMBEDDING_PROVIDER=bedrock`): see
+  [app/llm/CLAUDE.md](app/llm/CLAUDE.md). Triage, the reader and topic questions now run on a
+  hosted provider too, on `LIGHT_MODEL` (Haiku); before, they did nothing there.
+- **RDS needs TLS, and the URL asks for it as `?ssl=require`**, the form SQLAlchemy passes to
+  asyncpg. `scripts.migrate` connects with a plain DSN, where asyncpg would send `ssl` to the
+  server as a setting and Postgres refuses it ("cannot be changed now", reproduced locally), so
+  `to_asyncpg_dsn` rewrites it to `sslmode=`. Found in review before any deploy.
+- **Maintenance runs as an ECS task on `ops.Dockerfile`** (the app image plus `scripts/`, with
+  its own ignore file, so the app image still has no `scripts/`). `seed_admin
+  --random-password` is for that task, which has no terminal: the reviewer then uses the
+  desk's "Forgot your password".
+
 ## Deliberately out of scope, and what has been exercised
 
 Full text for paywalled papers, caching full text, the agentic query-refinement loop, and the AWS
@@ -280,8 +325,8 @@ tells you which code to trust):
   Postgres's `DETAIL` (it quotes the row) in messages *and* tracebacks, and a reader's `q=`
   in access lines. `db.py` hides SQL parameters unless `DB_ECHO` is on. Signup looks before it
   inserts, because a refused INSERT writes the address to Postgres's own log, which no filter
-  of ours reaches; `docker-compose.prod.yml` also sets `log_error_verbosity=terse`. New
-  uniqueness checks on personal data should do the same.
+  of ours reaches; `docker-compose.prod.yml` and `database.tf` also set
+  `log_error_verbosity=terse`. New uniqueness checks on personal data should do the same.
 - **Public reads are cacheable for a minute** when anonymous (`Cache-Control: public,
   max-age=60`, `Vary: Authorization`), and `api/public/seo.py` serves `/api/sitemap.xml`,
   `/api/robots.txt` and `/api/share/{slug}` (link-preview HTML; `ops/Caddyfile` routes bots there).

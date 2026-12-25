@@ -58,7 +58,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     # the API can serve the public feed without embedding credentials. Ollama
     # needs no key, and building its provider makes no network call — only the
     # width is asserted here, so a stopped `ollama serve` does not block the API.
-    is_local = settings.embedding_provider.lower() == "ollama"
+    is_local = settings.embedding_provider.lower() in ("ollama", "bedrock")
     if is_local or settings.voyage_api_key or settings.openai_api_key:
         from app.llm.embeddings.factory import build_embedding_provider
 

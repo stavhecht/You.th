@@ -91,6 +91,9 @@ DESIGN.md §4b has the design. What to know when editing:
   "General Wellness and Health" lumping. The prompt changed minimally ("rising on Google, and
   phrases from recent news headlines"; "news events *with no health question*") and gets two
   example headlines per group as context.
+- **Triage runs on every provider** (2026-12-20): Ollama, llama-server, or on a hosted one
+  (`anthropic`, `bedrock`) `HostedTriageClient` on `LIGHT_MODEL`. It used to be skipped on the
+  hosted path, leaving raw rising queries as topics.
 - **What triage left out is asked again once, then set aside** (`triage_or_fallback`).
   Measured 2026-10-12: qwen2.5:7b omitted 16 of 75 groups, and on the raw query "soulja boy
   running for president" (seed "running") ranked fourth. A group from a batch whose *call*

@@ -132,7 +132,7 @@ class ReadResult:
     def log(self, *, configured: bool) -> SourceLog:
         """The reader as a collection source, for the run's status."""
         if not configured:
-            return SourceLog(CollectionStatus.NOT_CONFIGURED, "no local model (LLM_PROVIDER)")
+            return SourceLog(CollectionStatus.NOT_CONFIGURED, "no model for LLM_PROVIDER")
         log = SourceLog(CollectionStatus.SUCCESS, "no new texts to read; cached readings used")
         log.calls, log.items = self.batches, len(self.readings)
         log.failures = [
@@ -240,11 +240,13 @@ def validate(output: ReaderOutput, sent: dict[int, str]) -> dict[int, dict[str, 
     return readings
 
 
-def local_call[T: BaseModel](
+def model_call[T: BaseModel](
     settings: Settings, call: str, output_format: type[T], *, max_tokens: int
 ) -> StructuredCall[T] | None:
-    """A structured call on whichever local server the pipeline uses; None on the
-    hosted path (the work is then left undone and the run says so)."""
+    """A structured call on the model the pipeline uses: the local server, or on a
+    hosted provider ``light_model``, since these are short labelling calls over
+    many inputs. None for an unknown provider (the work is then left undone and
+    the run says so)."""
     provider = settings.llm_provider.lower()
     if provider == "ollama":
         from app.llm.ollama_client import build_ollama_client, structured_chat
@@ -284,11 +286,31 @@ def local_call[T: BaseModel](
             return output
 
         return llamacpp_call
-    return None
+    from app.llm.anthropic_client import structured_call
+    from app.llm.factory import hosted_transport
+
+    transport = hosted_transport(settings)
+    if transport is None:
+        return None
+    hosted = transport
+
+    async def hosted_call(system: str, user: str) -> T:
+        result = await structured_call(
+            hosted,
+            call=call,
+            model=settings.light_model,
+            max_tokens=max_tokens,
+            system=system,
+            user=user,
+            output_format=output_format,
+        )
+        return result.output
+
+    return hosted_call
 
 
 def build_reader_call(settings: Settings) -> ReadCall | None:
-    return local_call(settings, "text reading", ReaderOutput, max_tokens=MAX_TOKENS)
+    return model_call(settings, "text reading", ReaderOutput, max_tokens=MAX_TOKENS)
 
 
 _PRODUCT_HINTS = frozenset(

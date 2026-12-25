@@ -28,9 +28,8 @@ other way here: two reviewers behind one address should get two budgets, not
 half of one each. The endpoint is authenticated, so there is a real identity to
 key on — unlike ``/auth/login``, where there is not.
 
-Per-process, like the login throttle, with the same honest caveat: N uvicorn
-workers means N times the budget and a restart clears it. That is what the
-Protocol exists to let you replace.
+Per-process in the compose deployment, like the login throttle; shared in
+Postgres in the serverless one (``PostgresSpendThrottle``).
 """
 
 from __future__ import annotations
@@ -38,9 +37,13 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import timedelta
-from typing import Protocol
+from typing import Any, Protocol
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.security import throttle_store
 
 logger = logging.getLogger(__name__)
 
@@ -81,13 +84,14 @@ class _KeyState:
 
 
 class SpendThrottle(Protocol):
-    """The seam. ``InMemorySpendThrottle`` is what runs."""
+    """The seam. ``InMemorySpendThrottle`` runs in the compose deployment,
+    ``PostgresSpendThrottle`` in the serverless one."""
 
-    def retry_after(self, key: str) -> float | None:
+    async def retry_after(self, key: str) -> float | None:
         """Seconds until this caller may spend again, or None if allowed."""
         ...
 
-    def record(self, key: str, count: int = 1) -> None:
+    async def record(self, key: str, count: int = 1) -> None:
         """Count ``count`` charged events — one per render actually billed."""
         ...
 
@@ -95,8 +99,10 @@ class SpendThrottle(Protocol):
 class InMemorySpendThrottle:
     """Per-process counters in a dict.
 
-    Every method is synchronous and never awaits, so under a single event loop
-    each one is atomic and no lock is needed. Keep it that way.
+    The async methods never await, so under a single event loop each one is
+    atomic and no lock is needed. Keep it that way. The work is in the
+    synchronous ``_check``/``_record``, which ``PostgresSpendThrottle`` runs on
+    state loaded from the database.
     """
 
     def __init__(
@@ -111,7 +117,13 @@ class InMemorySpendThrottle:
         #: Monotonic, so a clock adjustment cannot release a block early.
         self._clock = clock
 
-    def retry_after(self, key: str) -> float | None:
+    async def retry_after(self, key: str) -> float | None:
+        return self._check(key)
+
+    async def record(self, key: str, count: int = 1) -> None:
+        self._record(key, count)
+
+    def _check(self, key: str) -> float | None:
         """How long until the oldest event in the window falls out of it.
 
         Checked *before* the provider call, so a blocked caller costs a dict
@@ -129,7 +141,7 @@ class InMemorySpendThrottle:
         # The window frees up when the oldest event ages out of it.
         return max(0.0, state.events[0] + window - now)
 
-    def record(self, key: str, count: int = 1) -> None:
+    def _record(self, key: str, count: int = 1) -> None:
         """Count ``count`` charged events against this reviewer.
 
         Called only after the renders actually succeeded. Counting attempts
@@ -170,3 +182,49 @@ class InMemorySpendThrottle:
             state.prune(now, window)
             if not state.events:
                 del self._state[key]
+
+
+class PostgresSpendThrottle:
+    """Counters every API process shares, for the serverless deployment.
+
+    ``InMemorySpendThrottle``'s logic on a throwaway instance loaded with the
+    key's row (``security/throttle_store.py``), on wall-clock time.
+    """
+
+    def __init__(
+        self,
+        scope: str,
+        factory: async_sessionmaker[AsyncSession],
+        budget: Budget = REGENERATE_BUDGET,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._scope = scope
+        self._factory = factory
+        self._budget = budget
+        self._clock = clock
+
+    async def retry_after(self, key: str) -> float | None:
+        async with self._factory() as session:
+            stored = await throttle_store.load(session, self._scope, [key], lock=False)
+        return self._local(stored)._check(key)
+
+    async def record(self, key: str, count: int = 1) -> None:
+        if count < 1:
+            return
+        async with self._factory() as session:
+            local = self._local(
+                await throttle_store.load(session, self._scope, [key], lock=True)
+            )
+            local._record(key, count)
+            state = local._state.get(key)
+            await throttle_store.save(
+                session, self._scope, {key: asdict(state) if state else None}
+            )
+            await session.commit()
+
+    def _local(self, stored: dict[str, dict[str, Any]]) -> InMemorySpendThrottle:
+        local = InMemorySpendThrottle(self._budget, clock=self._clock)
+        for key, state in stored.items():
+            local._state[key] = _KeyState(**state)
+        return local

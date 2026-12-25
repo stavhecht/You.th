@@ -109,6 +109,11 @@ background task, so a worker can never sweep its own run. Recovery consumes the 
 budget — which is why `attempts` is incremented at claim time — and fails the run rather than
 requeueing it once the budget is gone.
 
+**`runner --drain` exits when nothing is left to claim** (2026-12-20), for the serverless
+deployment's ECS task; the loop is otherwise the same, sweep included. It holds a Postgres
+advisory lock (`sole_worker`) for its whole run, so a second task exits at once, and it
+leaves when the model server is down rather than holding (the next tick starts another).
+
 **The worker does not claim work while the model server is down** (`llm/readiness.py::model_down`,
 `runner.py::_model_available`, 2026-11-05). Attempts are counted at claim, so a stopped llama-server
 failed five queued runs in six minutes: three attempts each, two of them dead for good. Before a claim,

@@ -7,6 +7,12 @@ in shell history and in `ps` output.
 
 Idempotent: re-running with an existing email updates that user's password
 rather than failing, so it doubles as a password reset for local development.
+
+    python -m scripts.seed_admin --email you@example.com --name "Your Name" --random-password
+
+sets a random password nobody sees, for where there is no terminal to type one
+(the serverless deployment's ECS task): the reviewer then sets their own through
+"Forgot your password" on the desk, which needs SMTP configured.
 """
 
 from __future__ import annotations
@@ -14,6 +20,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import secrets
 import sys
 
 from sqlalchemy import select
@@ -58,6 +65,11 @@ def main() -> int:
     parser.add_argument(
         "--role", default=UserRole.ADMIN, choices=[role.value for role in UserRole]
     )
+    parser.add_argument(
+        "--random-password",
+        action="store_true",
+        help="no prompt: set a random password, to be replaced by email reset",
+    )
     args = parser.parse_args()
 
     # The name is printed on every article this reviewer approves ("Checked and
@@ -69,16 +81,19 @@ def main() -> int:
         return 1
     args.display_name = display_name
 
-    password = getpass.getpass("Password: ")
-    if len(password) < MIN_PASSWORD_LENGTH:
-        print(
-            f"Password must be at least {MIN_PASSWORD_LENGTH} characters.",
-            file=sys.stderr,
-        )
-        return 1
-    if password != getpass.getpass("Confirm password: "):
-        print("Passwords did not match.", file=sys.stderr)
-        return 1
+    if args.random_password:
+        password = secrets.token_urlsafe(32)
+    else:
+        password = getpass.getpass("Password: ")
+        if len(password) < MIN_PASSWORD_LENGTH:
+            print(
+                f"Password must be at least {MIN_PASSWORD_LENGTH} characters.",
+                file=sys.stderr,
+            )
+            return 1
+        if password != getpass.getpass("Confirm password: "):
+            print("Passwords did not match.", file=sys.stderr)
+            return 1
 
     async def runner() -> None:
         try:

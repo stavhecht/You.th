@@ -46,7 +46,7 @@ import logging
 from typing import Any
 
 import anthropic
-from anthropic import AsyncAnthropic, transform_schema
+from anthropic import AsyncAnthropic, AsyncAnthropicBedrockMantle, transform_schema
 from anthropic.types import (
     JSONOutputFormatParam,
     MessageParam,
@@ -146,9 +146,19 @@ PROVIDER = "anthropic"
 MAX_ATTEMPTS = 2
 
 
+#: Claude from Anthropic or through Bedrock: the same ``messages`` surface.
+type Transport = AsyncAnthropic | AsyncAnthropicBedrockMantle
+
+
 def qualified(model: str) -> str:
-    """Namespace a bare setting value for the price table."""
-    return f"{PROVIDER}/{model}"
+    """Namespace a bare setting value for the price table.
+
+    A Bedrock id ("anthropic.claude-sonnet-5-5") is priced as the Anthropic
+    model it names.
+    shortcut: that is Bedrock's global-endpoint price; a regional endpoint costs
+    about 10% more, so price Bedrock separately if the deployment uses one.
+    """
+    return f"{PROVIDER}/{model.removeprefix('anthropic.')}"
 
 
 def _usage_from_response(response: Any) -> TokenUsage:
@@ -244,8 +254,8 @@ def _response_text(response: Any) -> str:
     )
 
 
-async def _structured_call[T: BaseModel](
-    client: AsyncAnthropic,
+async def structured_call[T: BaseModel](
+    client: Transport,
     *,
     call: str,
     model: str,
@@ -330,7 +340,7 @@ async def _structured_call[T: BaseModel](
 class AnthropicExtractionClient:
     """LLM call 1 — claim and ingredient extraction."""
 
-    def __init__(self, client: AsyncAnthropic, model: str = EXTRACTION_MODEL) -> None:
+    def __init__(self, client: Transport, model: str = EXTRACTION_MODEL) -> None:
         self._client = client
         self._model = model
 
@@ -341,7 +351,7 @@ class AnthropicExtractionClient:
             RefusalError: the model declined; retrying identical input won't help.
             LLMError: transport, rate limit, or schema failure.
         """
-        result = await _structured_call(
+        result = await structured_call(
             self._client,
             call="extraction",
             model=self._model,
@@ -360,7 +370,7 @@ class AnthropicExtractionClient:
 class AnthropicSynthesisClient:
     """LLM call 2 — the RAG generation."""
 
-    def __init__(self, client: AsyncAnthropic, model: str = SYNTHESIS_MODEL) -> None:
+    def __init__(self, client: Transport, model: str = SYNTHESIS_MODEL) -> None:
         self._client = client
         self._model = model
 
@@ -379,7 +389,7 @@ class AnthropicSynthesisClient:
             RefusalError: the model declined.
             LLMError: transport, rate limit, or schema failure.
         """
-        result = await _structured_call(
+        result = await structured_call(
             self._client,
             call="synthesis",
             model=self._model,
@@ -403,7 +413,7 @@ class AnthropicSynthesisClient:
             RefusalError: the model declined.
             LLMError: transport, rate limit, or schema failure.
         """
-        return await _structured_call(
+        return await structured_call(
             self._client,
             call="reader_edit",
             model=self._model,
@@ -417,7 +427,7 @@ class AnthropicSynthesisClient:
 class AnthropicAppraisalClient:
     """APPRAISE's calls on the hosted model."""
 
-    def __init__(self, client: AsyncAnthropic, model: str = SYNTHESIS_MODEL) -> None:
+    def __init__(self, client: Transport, model: str = SYNTHESIS_MODEL) -> None:
         self._client = client
         self._model = model
 
@@ -465,7 +475,7 @@ class AnthropicAppraisalClient:
     async def _call[T: BaseModel](
         self, call: str, system: str, user: str, output_format: type[T]
     ) -> LLMResult[T]:
-        return await _structured_call(
+        return await structured_call(
             self._client,
             call=call,
             model=self._model,
@@ -494,6 +504,12 @@ def build_anthropic_client(api_key: str, workspace_id: str = "") -> AsyncAnthrop
     return AsyncAnthropic(
         api_key=api_key, max_retries=3, timeout=180.0, default_headers=headers
     )
+
+
+def build_bedrock_client(region: str) -> AsyncAnthropicBedrockMantle:
+    """Claude through Bedrock, authenticated by the AWS credential chain (the task
+    or function role). Same retries and timeout as ``build_anthropic_client``."""
+    return AsyncAnthropicBedrockMantle(aws_region=region, max_retries=3, timeout=180.0)
 
 
 def _transient(exc: anthropic.APIError) -> bool:

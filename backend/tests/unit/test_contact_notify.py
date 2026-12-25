@@ -7,6 +7,7 @@ import pytest
 from app.config import Settings
 from app.domain.enums import ContactKind
 from app.domain.models import ContactRequest
+from app.security.login_throttle import InMemoryLoginThrottle
 from app.services import notify
 
 _SETTINGS = Settings(
@@ -75,7 +76,6 @@ def test_sending_a_message_queues_one_email_after_saving_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The route's wiring: without it every test above passes and no email goes out."""
-    from types import SimpleNamespace
 
     from fastapi.testclient import TestClient
 
@@ -107,9 +107,7 @@ def test_sending_a_message_queues_one_email_after_saving_it(
     monkeypatch.setattr(contact_api, "notify_editors", _record)
     app = create_app()
     app.dependency_overrides[deps.get_session] = _session
-    app.dependency_overrides[deps.get_contact_throttle] = lambda: SimpleNamespace(
-        retry_after=lambda **_: None, record_failure=lambda **_: None
-    )
+    app.dependency_overrides[deps.get_contact_throttle] = InMemoryLoginThrottle
     app.dependency_overrides[get_settings] = lambda: _SETTINGS
 
     with TestClient(app) as http:

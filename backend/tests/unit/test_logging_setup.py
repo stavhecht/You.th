@@ -112,8 +112,9 @@ def test_the_row_postgres_quotes_in_an_error_is_masked() -> None:
     assert "duplicate key value" in text and "keep me" in text
 
 
-def test_sql_parameters_stay_out_of_errors() -> None:
-    engine = create_engine("postgresql+asyncpg://u:p@localhost/x")
+@pytest.mark.parametrize("pooled", [True, False])  # False: the Lambda's engine
+def test_sql_parameters_stay_out_of_errors(pooled: bool) -> None:
+    engine = create_engine("postgresql+asyncpg://u:p@localhost/x", pooled=pooled)
 
     assert engine.sync_engine.hide_parameters
 

@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+import asyncio
+import time
+from collections.abc import AsyncGenerator, Callable
 from datetime import timedelta
+from functools import cache
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Path, Request, status
+from fastapi import BackgroundTasks, Depends, HTTPException, Path, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas_base import UUID_PATTERN
 from app.config import Settings, get_settings
-from app.db import get_session_factory
+from app.db import QUEUED_WORK, get_session_factory
 from app.domain.enums import UserRole
 from app.domain.models import Reader, User
 from app.security.auth import (
@@ -24,8 +27,19 @@ from app.security.auth import (
     decode_reviewer_token,
     password_unchanged,
 )
-from app.security.login_throttle import Budget, InMemoryLoginThrottle, LoginThrottle
-from app.security.spend_throttle import InMemorySpendThrottle, SpendThrottle
+from app.security.login_throttle import (
+    ACCOUNT_BUDGET,
+    Budget,
+    InMemoryLoginThrottle,
+    LoginThrottle,
+    PostgresLoginThrottle,
+)
+from app.security.spend_throttle import (
+    InMemorySpendThrottle,
+    PostgresSpendThrottle,
+    SpendThrottle,
+)
+from app.serverless.launch import start_worker
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -49,6 +63,10 @@ async def get_session() -> AsyncGenerator[AsyncSession]:
         except Exception:
             await session.rollback()
             raise
+    if session.info.get(QUEUED_WORK):
+        # Serverless only (a no-op otherwise): the worker is not running until
+        # something starts it, and only after the commit can it see the row.
+        await start_worker(get_settings())
 
 
 # scope="function": commit before the response is sent. FastAPI's default runs
@@ -59,15 +77,30 @@ IdPath = Annotated[str, Path(pattern=UUID_PATTERN)]
 SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
-#: Process-wide, because the counters *are* the state — a per-request instance
-#: would forget every failure the moment it answered. Injected as a dependency
-#: rather than imported at the call site so a test can override it and a Redis
-#: implementation can replace it without touching the route.
-_login_throttle: LoginThrottle = InMemoryLoginThrottle()
+def _login_throttle(
+    scope: str, account_budget: Budget = ACCOUNT_BUDGET
+) -> Callable[[], LoginThrottle]:
+    """One throttle per endpoint group, built on first use.
+
+    Process-wide, because the counters *are* the state — a per-request instance
+    would forget every failure the moment it answered. In the serverless
+    deployment the state is in Postgres instead (``PostgresLoginThrottle``),
+    because every Lambda container is a process of its own. Injected as a
+    dependency rather than imported at the call site so a test can override it.
+    """
+
+    @cache
+    def get() -> LoginThrottle:
+        if get_settings().deployment == "serverless":
+            return PostgresLoginThrottle(
+                scope, get_session_factory(), account_budget=account_budget
+            )
+        return InMemoryLoginThrottle(account_budget=account_budget)
+
+    return get
 
 
-def get_login_throttle() -> LoginThrottle:
-    return _login_throttle
+get_login_throttle = _login_throttle("console_login")
 
 
 LoginThrottleDep = Annotated[LoginThrottle, Depends(get_login_throttle)]
@@ -78,11 +111,7 @@ LoginThrottleDep = Annotated[LoginThrottle, Depends(get_login_throttle)]
 #: service: readers and reviewers arrive from the same office NAT, and enough
 #: failed reader logins would lock the console out of its own IP budget. The
 #: budgets protect the same process, but they are not the same budget.
-_reader_login_throttle: LoginThrottle = InMemoryLoginThrottle()
-
-
-def get_reader_login_throttle() -> LoginThrottle:
-    return _reader_login_throttle
+get_reader_login_throttle = _login_throttle("reader_login")
 
 
 ReaderLoginThrottleDep = Annotated[LoginThrottle, Depends(get_reader_login_throttle)]
@@ -94,11 +123,7 @@ ReaderLoginThrottleDep = Annotated[LoginThrottle, Depends(get_reader_login_throt
 #: the right shape: an escalating, expiring, reject-don't-sleep budget per IP
 #: and per address. Sharing the reader-login instance would let a burst of
 #: messages lock someone out of their own account.
-_contact_throttle: LoginThrottle = InMemoryLoginThrottle()
-
-
-def get_contact_throttle() -> LoginThrottle:
-    return _contact_throttle
+get_contact_throttle = _login_throttle("contact")
 
 
 ContactThrottleDep = Annotated[LoginThrottle, Depends(get_contact_throttle)]
@@ -107,11 +132,7 @@ ContactThrottleDep = Annotated[LoginThrottle, Depends(get_contact_throttle)]
 #: on every call, so unthrottled it is the CPU amplifier the login throttle
 #: exists to close, and sharing the reader-login budget would let a burst of
 #: signups lock readers out of their own accounts.
-_signup_throttle: LoginThrottle = InMemoryLoginThrottle()
-
-
-def get_signup_throttle() -> LoginThrottle:
-    return _signup_throttle
+get_signup_throttle = _login_throttle("signup")
 
 
 SignupThrottleDep = Annotated[LoginThrottle, Depends(get_signup_throttle)]
@@ -121,13 +142,8 @@ SignupThrottleDep = Annotated[LoginThrottle, Depends(get_signup_throttle)]
 #: Three per address an hour, not the login's twenty per quarter hour: each one
 #: mails a stranger through the Gmail account the contact form shares, and a
 #: real reader needs one link, maybe two.
-_password_reset_throttle: LoginThrottle = InMemoryLoginThrottle(
-    account_budget=Budget(max_failures=3, window=timedelta(hours=1))
-)
-
-
-def get_password_reset_throttle() -> LoginThrottle:
-    return _password_reset_throttle
+RESET_BUDGET = Budget(max_failures=3, window=timedelta(hours=1))
+get_password_reset_throttle = _login_throttle("password_reset", account_budget=RESET_BUDGET)
 
 
 PasswordResetThrottleDep = Annotated[LoginThrottle, Depends(get_password_reset_throttle)]
@@ -135,13 +151,7 @@ PasswordResetThrottleDep = Annotated[LoginThrottle, Depends(get_password_reset_t
 #: The desk's "forgot your password", apart from the readers' for the reason
 #: every counter here is apart: a burst on the public form must not stop a
 #: reviewer getting their link.
-_reviewer_reset_throttle: LoginThrottle = InMemoryLoginThrottle(
-    account_budget=Budget(max_failures=3, window=timedelta(hours=1))
-)
-
-
-def get_reviewer_reset_throttle() -> LoginThrottle:
-    return _reviewer_reset_throttle
+get_reviewer_reset_throttle = _login_throttle("reviewer_reset", account_budget=RESET_BUDGET)
 
 
 ReviewerResetThrottleDep = Annotated[LoginThrottle, Depends(get_reviewer_reset_throttle)]
@@ -154,11 +164,11 @@ ReviewerResetThrottleDep = Annotated[LoginThrottle, Depends(get_reviewer_reset_t
 #: is keyed by reviewer id. What it protects is the project's inference credit
 #: rather than the process — regenerate is the only console action that bills
 #: an external provider per press. See ``security/spend_throttle.py``.
-_illustration_throttle: SpendThrottle = InMemorySpendThrottle()
-
-
+@cache
 def get_illustration_throttle() -> SpendThrottle:
-    return _illustration_throttle
+    if get_settings().deployment == "serverless":
+        return PostgresSpendThrottle("illustration", get_session_factory())
+    return InMemorySpendThrottle()
 
 
 IllustrationThrottleDep = Annotated[SpendThrottle, Depends(get_illustration_throttle)]
@@ -186,11 +196,37 @@ def client_ip(request: Request) -> str:
     ``uvicorn --proxy-headers --forwarded-allow-ips=<balancer>`` so Starlette
     trusts the header only from the balancer (DESIGN.md §10). Until then, one
     bucket for anything with no peer address, which no real request has.
+
+    On Lambda (the serverless deployment) Mangum sets the peer to API Gateway's
+    ``requestContext.http.sourceIp``, the address that opened the connection,
+    which a client cannot forge. That is why the browser calls API Gateway
+    directly there: a request proxied through Amplify would arrive from
+    Amplify's address, and every visitor would share one budget.
     """
     return request.client.host if request.client else "unknown"
 
 
 ClientIpDep = Annotated[str, Depends(client_ip)]
+
+#: The least time a "forgot your password" answer takes in the serverless
+#: deployment. Lambda (Mangum) returns a response only after its background
+#: tasks, so the reset email's send time would show which addresses have an
+#: account. Both branches finish at this mark instead.
+#: shortcut: a send slower than this still shows; raise it if Gmail sends are
+#: measured above it.
+EQUAL_ANSWER_SECONDS = 3.0
+
+
+def answer_in_equal_time(
+    background: BackgroundTasks, settings: Settings, started: float
+) -> None:
+    """Queue last, after any email: background tasks run in order."""
+    if settings.deployment == "serverless":
+        background.add_task(_sleep_until, started + EQUAL_ANSWER_SECONDS)
+
+
+async def _sleep_until(deadline: float) -> None:
+    await asyncio.sleep(max(0.0, deadline - time.monotonic()))
 
 
 async def require_reviewer(

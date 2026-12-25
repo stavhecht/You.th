@@ -77,7 +77,7 @@ class Settings(BaseSettings):
     #: built: every generative call runs locally, costs nothing, and needs no
     #: key. Set LLM_PROVIDER=anthropic for real deployment — the hosted client
     #: is fully wired and nothing else changes. See llm/factory.py.
-    llm_provider: str = "ollama"          # "ollama" | "anthropic" | "llamacpp"
+    llm_provider: str = "ollama"  # "ollama" | "anthropic" | "llamacpp" | "bedrock"
 
     # --- Ollama (local, free) ---
     ollama_base_url: str = "http://localhost:11434"
@@ -141,9 +141,35 @@ class Settings(BaseSettings):
     #: Empty means ``synthesis_model``. Anything else needs an entry in
     #: ``llm/pricing.py`` or its cost reports as unknown.
     appraisal_model: str = ""
+    #: The small labelling calls that run on the local model otherwise: research
+    #: triage, the social/product reader, topic questions. Short structured
+    #: answers on many inputs, so the cheapest tier; on Bedrock its id is
+    #: "anthropic.claude-haiku-5-5".
+    light_model: str = "claude-haiku-5-5"
+
+    # --- Amazon Bedrock (llm_provider='bedrock', embedding_provider='bedrock') ---
+    #: Claude through Bedrock uses the model settings above with Bedrock ids
+    #: ("anthropic.claude-sonnet-5-5"), and the AWS credential chain (the Lambda
+    #: or ECS task role) instead of an API key.
+    aws_region: str = "us-east-1"
+    #: 1024-d, the width of the vector columns, so moving to it is a re-embed
+    #: (`scripts.reembed_sources`), not a migration.
+    bedrock_embedding_model: str = "amazon.titan-embed-text-v2:0"
+
+    # --- serverless deployment (infra/terraform) ---
+    #: "serverless": the API runs on Lambda and the worker as an ECS task started
+    #: when work is queued, which exits when the queue is empty. It switches the
+    #: database to one connection per session, rate limits to counters shared in
+    #: Postgres, the client IP to API Gateway's source address, and queueing work
+    #: to starting the worker. "server" is every compose setup.
+    deployment: Literal["server", "serverless"] = "server"
+    worker_ecs_cluster: str = ""
+    worker_ecs_task_definition: str = ""
+    worker_ecs_subnets: CsvList = []
+    worker_ecs_security_groups: CsvList = []
 
     # --- embeddings ---
-    embedding_provider: str = "ollama"  # 'ollama' | 'voyage' | 'openai'
+    embedding_provider: str = "ollama"  # 'ollama' | 'voyage' | 'openai' | 'bedrock'
     voyage_api_key: str = ""
     openai_api_key: str = ""
     #: mxbai-embed-large is the local default because it is 1024-d, the same
@@ -664,6 +690,8 @@ class Settings(BaseSettings):
         "discovery_seeds",
         "research_authoritative_domains",
         "research_enabled_sources",
+        "worker_ecs_subnets",
+        "worker_ecs_security_groups",
         mode="before",
     )
     @classmethod
@@ -751,6 +779,24 @@ class Settings(BaseSettings):
                 f"ENVIRONMENT=production has unsafe or development values for: "
                 f"{', '.join(problems)}"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _serverless_can_start_its_worker(self) -> Settings:
+        """Without these, queued work waits forever with nothing saying why."""
+        if self.deployment != "serverless":
+            return self
+        missing = [
+            name
+            for name, value in (
+                ("WORKER_ECS_CLUSTER", self.worker_ecs_cluster),
+                ("WORKER_ECS_TASK_DEFINITION", self.worker_ecs_task_definition),
+                ("WORKER_ECS_SUBNETS", self.worker_ecs_subnets),
+            )
+            if not value
+        ]
+        if missing:
+            raise ValueError(f"DEPLOYMENT=serverless needs {', '.join(missing)}")
         return self
 
     @model_validator(mode="after")

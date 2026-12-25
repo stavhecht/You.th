@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
+from app.db import note_queued_work
 from app.domain.enums import (
     DiscoveryCandidateStatus,
     ResearchCandidateStatus,
@@ -127,6 +128,7 @@ async def start_research_run(
         raise ResearchAlreadyActive(
             "a research run is already queued or running (started at the same moment)"
         ) from exc
+    note_queued_work(session)
     logger.info("queued research run %s (%s)", run.label, mode.value)
     return run
 
